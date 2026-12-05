@@ -134,6 +134,10 @@ the core this way needs a language-level decision first (auto-expansion
 in eval, or a new macro protocol), not std work. `struct-out`/`provide`
 move with the modules-as-data design (Track E), independent of macros.
 
+**Design drafted (2026-12-05):** `docs/012-macro-auto-expansion.md`
+proposes bare-call auto-expansion with a depth cap and shadowing rules.
+Implementation remains gated by that document's gate list.
+
 ## Track B — where blip becomes the reference (all agreed)
 
 Not one per release anymore: all five land in v2, each behind a flag
@@ -665,14 +669,20 @@ standing recommendation.
 8. Track H after v2.0 (H0, then H1; H2 only on H0 numbers; H3 is the
    standing recommendation for hot code).
 
-## Open questions (not promises)
+## Open questions (resolved 2026-12-05)
 
-- `keep` vs `filter`: alias or separate semantics?
-- Exhaustive-`match`: warning by default, error under `#:strict`?
-- `(p.x := 5)` field syntax: macro or core?
-- `Value` width (`int` vs `i64`) on 32-bit targets and tower promotion.
-- `Program` IR peak memory with per-stage arenas (unmeasured).
-- E2 switch list: which capabilities get flags beyond fibers and FS/network?
+- `keep` vs `filter`: **resolved** — `filter` canonical, `keep` removed; alias
+  recipe `(def keep filter)` in the user's file. The std carries only `filter`.
+- Exhaustive-`match`: **resolved** — warning by default, error under
+  `#:strict` (`blip check --strict` exits 1). Closed with B3.
+- `(p.x := 5)` field syntax: **resolved** — macro, not core. Desugars to
+  the generated `set-<type>-<field>!` mutator; no core form added.
+- `Value` width (`int` vs `i64`): **resolved** — `int` stays
+  platform-sized in v2; an `i64` tower is deferred to a later version.
+- `Program` IR peak memory with per-stage arenas: **resolved** — unmeasured
+  and not a v2 gate; revisit under H0 if numbers move.
+- E2 switch list: **resolved** — only `fibers` and `fs`/`network` get
+  feature flags in v2; further capabilities gain flags as they land.
 - G4 layout (decided): versions in `<home>/versions/<version>/`
   (`$BLIP_HOME` or `~/.blip`); shims resolve `$BLIP_VERSION`, then the
   nearest `.blip-version` walking up, then the `default` file.
