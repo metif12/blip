@@ -26,13 +26,15 @@ lives in `docs/010-roadmap.md`; this file is the record.
   pipes. `.bat` shims still run through `cmd /c` with fixed arguments.
   Gate: `hostile`, `emit_js`, `repl_golden`, `unit`, `pkg_cli`, and
   `project` (31 checks, G4 fixture included) green on 0.5.3.
-- Alpine builds V 0.5.3 from source (`git clone` the tag plus `make`):
-  the release archive binary needs `GLIBC_2.34` pthread symbols that
-  musl+gcompat does not provide, so it cannot run there; Debian and Nix
-  stay on the archive. Dead `transform_case` (the `case` desugarer, kept
-  public after the v2 removal) is deleted -- `api_coverage` fails any
-  `pub fn` no test or program engages.
-  Gate: `api_coverage` green, Alpine image builds and smokes.
+- Alpine and Nix build V 0.5.3 from source (`git clone` the tag plus
+  `make`): the archive binary needs `GLIBC_2.34` pthread symbols that
+  musl+gcompat does not provide (Alpine), and the Nix store has no
+  `/lib64` loader for it (Nix). Debian (trixie) stays on the archive.
+  Dead `transform_case` (the `case` desugarer, kept public after the v2
+  removal) is deleted -- `api_coverage` fails any `pub fn` no test or
+  program engages; `provenance` expectations are re-pinned to `(def ...)`
+  (the `col 11`s were stale from `(define ...)`).
+  Gate: `api_coverage` green, all three images build and smoke.
 - Every file in `docs/` is a site entry: `site/build.blip` renders ten
   `docs/<slug>.html` pages straight from `docs/`, the docs hub lists them
   by category (Design, Guides, Internals, History), and the markdown

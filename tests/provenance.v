@@ -20,8 +20,8 @@ fn main() {
 	v := m.run_str(src)!
 	at(v, 'config.blip', 3, 1)
 	xs := v.as_vector() or { panic('unreachable: valid test input') }.data
-	at(xs[0], 'config.blip', 1, 11)
-	at(xs[1], 'config.blip', 2, 11)
+	at(xs[0], 'config.blip', 1, 8)
+	at(xs[1], 'config.blip', 2, 8)
 	at(xs[2], 'config.blip', 3, 6)
 	assert prims.value_eq(xs[0], xs[1])
 	assert v.as_vector() or { panic('unreachable: valid test input') }.data[2].i == 84
@@ -30,8 +30,8 @@ fn main() {
 
 	h.give_file('defaults.blip', '(def default-port 8080)\n(def (port) (+ default-port 1))\n(def (identity x) x)')
 	m.load('defaults.blip')!
-	at(m.run_str('default-port')!, 'defaults.blip', 1, 22)
-	at(m.run_str('(port)')!, 'defaults.blip', 2, 16)
+	at(m.run_str('default-port')!, 'defaults.blip', 1, 19)
+	at(m.run_str('(port)')!, 'defaults.blip', 2, 13)
 	at(m.run_str('(identity 7)')!, 'config.blip', 1, 11)
 	assert m.source == 'config.blip'
 	at(m.run_str('port')!, 'defaults.blip', 2, 1)
@@ -51,12 +51,12 @@ fn main() {
 	info := m.run_str('(source-location a)')!.as_table() or { panic('unreachable: valid test input') }
 	assert info.get('file').as_string() or { panic('unreachable: valid test input') } == 'config.blip'
 	assert info.get('line').i == 1
-	assert info.get('column').i == 11
+	assert info.get('column').i == 8
 	assert src[int(info.get('start').i)..int(info.get('end').i)] == '42'
 	assert blip.integer(4).source_location() == none
 
 	id := m.value_to_datum(xs[0])!
-	at(m.eval_one(id)!, 'config.blip', 1, 11)
+	at(m.eval_one(id)!, 'config.blip', 1, 8)
 	m.load('absent.blip') or {}
 	assert m.source == 'config.blip'
 	// An error after switching files must restore the caller's source too.
@@ -87,7 +87,7 @@ fn main() {
 	at(m.run_str('(array-ref data 0)')!, 'config.blip', 1, 20)
 	m.run_str('(def (inc x) (+ x 1))')!
 	mapped := m.run_str('(map inc [1 2])')!
-	for item in prims.seq(mapped)! { at(item, 'config.blip', 1, 17) }
+	for item in prims.seq(mapped)! { at(item, 'config.blip', 1, 14) }
 	// New primitive results include their generated elements; cycles are bounded.
 	origin := blip.SourceLocation{ file: 'host-call', line: 1, col: 1 }
 	cyclic := blip.buffer({})

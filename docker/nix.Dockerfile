@@ -23,10 +23,13 @@ FROM nixos/nix:latest
 # `nix-env -iA nixpkgs.gcc nixpkgs.gnumake` in one call installs some of them
 # and silently skips the rest -- `make` was missing from the default profile
 # afterwards while `git` and `curl` were there, which is the failure this loop
-# is written to avoid.
+# is written to avoid. git and gnumake are here because V is built from
+# source on this image (see below), not downloaded.
 RUN nix-channel --update \
     && nix-env -iA \
         nixpkgs.gcc \
+        nixpkgs.gnumake \
+        nixpkgs.git \
         nixpkgs.curl \
         nixpkgs.unzip \
         nixpkgs.boehmgc
@@ -35,14 +38,18 @@ RUN nix-channel --update \
 # is. Without this `curl` is not found on the very first build command.
 ENV PATH=/nix/var/nix/profiles/default/bin:/root/.nix-profile/bin:$PATH
 
+# The compiler comes from the official release tag, built from source on
+# this image: the Nix store has no /lib64 loader for the glibc-linked
+# archive binary, so the archive cannot run here. `git clone` the tag and
+# `make` (which pulls the vc bootstrap itself) produce a native v, which is
+# also the compiler that then builds blip below.
 # The compiler this project targets: the official 0.5.3 release.
 ARG V_VERSION=0.5.3
 
 WORKDIR /opt
-RUN curl -sSL -o v.zip "https://github.com/vlang/v/releases/download/${V_VERSION}/v_linux.zip" \
-    && unzip -q v.zip \
-    && rm v.zip \
-    && ./v/v -version
+RUN git clone --depth 1 --branch ${V_VERSION} https://github.com/vlang/v \
+    && cd v && make \
+    && ./v -version
 
 ENV PATH=/opt/v:$PATH
 
