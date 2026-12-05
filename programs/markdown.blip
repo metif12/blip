@@ -117,11 +117,21 @@
 (def (md-code-fence? line)
   (md-starts-with (md-trim line) "```"))
 
+;; Raw HTML passthrough: a line whose first non-blank char is `<` is emitted
+;; verbatim, so content pages can use <div class="..."> layout hooks without
+;; the renderer wrapping them in <p>. Inside fences this never fires (fence
+;; lines escape instead). No existing content page uses `<` at line start.
+(def (md-is-html line)
+  (let t (md-trim line)
+    (and (>= (string-length t) 1)
+         (= (string-slice t 0 1) "<"))))
+
 ;; ---------------------------------------------------------------- driver
 
 (def (md-render-line line)
   (cond
     [(md-blank? line) ""]
+    [(md-is-html line) (md-trim line)]
     [(md-is-heading line) (md-render-heading line)]
     [(md-is-hr line) "<hr>"]
     [(md-is-ul line) (string-append "<ul><li>" (string-append (md-inline (md-trim (string-slice line 2 (string-length line)))) "</li></ul>"))]
@@ -161,6 +171,8 @@
 (assert (= (md-render-heading "# hi") "<h1>hi</h1>") "heading render")
 (assert (= (md-is-hr "---") #t) "hr detect")
 (assert (= (md-is-ul "- item") #t) "ul detect")
+(assert (= (md-is-html "<div class=\"x\">") #t) "html detect")
+(assert (= (md-is-html "# hi") #f) "html reject")
 (assert (= (md-render (vector "```" "(+ 1 2)" "```")) "<pre><code>(+ 1 2)\n</code></pre>") "fence render")
 (assert (= (md-render (list "```" "a <b>" )) "<pre><code>a &lt;b&gt;\n</code></pre>") "unclosed fence escapes")
 

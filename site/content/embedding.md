@@ -52,7 +52,7 @@ Every public V function carries a stability note in its doc comment: `stability:
 
 Values cross the boundary with constructors (`blip.string`, `blip.integer`, `blip.vector`, `blip.table`, ...) and readers (`embed.to_bool`, `embed.to_int`, `embed.to_str`, ...), rendered with `embed.show`. Results use the `(ok v)` / `(err why)` shapes. Errors are strings, classified with `embed.is_unbound_error`, `embed.is_limit_error`, and `embed.is_parse_error`.
 
-## Serving the web
+## Request handlers
 
 A blip handler closure registers and dispatches: `veb-route` binds a path, `veb-dispatch` runs it, and this very site is served that way in development. The machine-level API underneath is `machine.new_standalone(h)`, `m.call_value(f, args)`, and the `register_prim` / `register_ctx_prim` / `restrict_to` family. `tests/embed_api.v` exercises both layers.
 

@@ -58,3 +58,21 @@
   (use (write-file "site_out/api.html"
           (render-page "API reference — blip" read-file))
     (print "wrote site_out/api.html")))
+
+;; docs index
+(use (read-file "site/content/docs.md")
+  (use (write-file "site_out/docs.html"
+          (render-page "Docs — blip" read-file))
+    (print "wrote site_out/docs.html")))
+
+;; benchmarks
+(use (read-file "site/content/benchmarks.md")
+  (use (write-file "site_out/benchmarks.html"
+          (render-page "Benchmarks — blip" read-file))
+    (print "wrote site_out/benchmarks.html")))
+
+;; blip in Y minutes
+(use (read-file "site/content/y-min.md")
+  (use (write-file "site_out/y-min.html"
+          (render-page "Blip in Y minutes — blip" read-file))
+    (print "wrote site_out/y-min.html")))

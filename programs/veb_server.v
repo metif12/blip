@@ -70,6 +70,30 @@ pub fn (mut app App) status(mut ctx Context) veb.Result {
 	return ctx.text(body)
 }
 
+@['/docs']
+pub fn (mut app App) docs(mut ctx Context) veb.Result {
+	resp := app.machine.veb_dispatch('/docs', machine.veb_to_value(ctx.req.method.str(),
+		ctx.req.url, ctx.req.data))
+	body := machine.value_to_veb_body(resp)
+	return ctx.text(body)
+}
+
+@['/benchmarks']
+pub fn (mut app App) benchmarks(mut ctx Context) veb.Result {
+	resp := app.machine.veb_dispatch('/benchmarks', machine.veb_to_value(ctx.req.method.str(),
+		ctx.req.url, ctx.req.data))
+	body := machine.value_to_veb_body(resp)
+	return ctx.text(body)
+}
+
+@['/y-min']
+pub fn (mut app App) y_min(mut ctx Context) veb.Result {
+	resp := app.machine.veb_dispatch('/y-min', machine.veb_to_value(ctx.req.method.str(),
+		ctx.req.url, ctx.req.data))
+	body := machine.value_to_veb_body(resp)
+	return ctx.text(body)
+}
+
 fn main() {
 	mut m := machine.new_standalone(host.ConsoleHost{})
 	m.load('lib/std.blip') or { panic(err) }
@@ -100,12 +124,21 @@ fn main() {
 	m.run_str('(veb-route "/status" (fn [req] (use (read-file "site/content/status.md") (render-page "Status — blip" read-file))))') or {
 		panic(err)
 	}
+	m.run_str('(veb-route "/docs" (fn [req] (use (read-file "site/content/docs.md") (render-page "Docs — blip" read-file))))') or {
+		panic(err)
+	}
+	m.run_str('(veb-route "/benchmarks" (fn [req] (use (read-file "site/content/benchmarks.md") (render-page "Benchmarks — blip" read-file))))') or {
+		panic(err)
+	}
+	m.run_str('(veb-route "/y-min" (fn [req] (use (read-file "site/content/y-min.md") (render-page "Blip in Y minutes — blip" read-file))))') or {
+		panic(err)
+	}
 
 	mut app := &App{
 		machine: m
 	}
 
-	for path in ['/', '/about', '/getting-started', '/tour', '/cli', '/embedding', '/status'] {
+	for path in ['/', '/about', '/getting-started', '/tour', '/cli', '/embedding', '/status', '/docs', '/benchmarks', '/y-min'] {
 		// Stock 0.5.2 veb has no render_request test helper, so drive the
 		// route methods with a hand-built context: same handlers a live
 		// server would call, same assertions on what they write.
@@ -122,6 +155,9 @@ fn main() {
 			'/cli' { app.cli(mut ctx) }
 			'/embedding' { app.embedding(mut ctx) }
 			'/status' { app.status(mut ctx) }
+			'/docs' { app.docs(mut ctx) }
+			'/benchmarks' { app.benchmarks(mut ctx) }
+			'/y-min' { app.y_min(mut ctx) }
 			else { panic('no route for ${path}') }
 		}
 

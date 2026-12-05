@@ -93,7 +93,7 @@ Bindings destructure, in `let` and in parameter position:
 
 ## Control flow
 
-`if` plus `when`/`unless` for one branch, `cond` for many, `case` for value dispatch. `and`/`or` return the deciding value, not a boolean.
+`if` plus `unless` for one branch, `cond` for many, `match` for value dispatch with destructuring. `and`/`or` return the deciding value, not a boolean.
 
 ```
 (if #t (begin (println "when")))

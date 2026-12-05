@@ -1,41 +1,37 @@
 # Status
 
-`main` moves only when a milestone's gate is met. Each milestone below names what it delivered; the plan lives in `docs/010-roadmap.md`, the record in `CHANGELOG.md`.
+`main` moves when a milestone's gate is met. v2 is the current line: tracks A–H below, each with its gate.
 
-## Done
+## Done in v2
 
-- **M0 — skeleton, value representation, benchmarks.** The representation was decided by experiment: a boxed sum type cannot hold a pair in V, and a `voidptr` payload is not a GC root. Typed payloads it is.
-- **M1 — reader.** Lexer and S-expression parser with spans and collected diagnostics. Now 1.3–8x faster with byte-identical output.
-- **M2 — values, printer, equality, hashing.**
-- **M3 — CEK machine.** The gate: 250k self tail calls, 20k mutual, 100k through `cond`, with the continuation count ending at zero.
-- **M4 — special forms, core forms, 100+ primitives.**
-- **M5 — macros.** `defmacro`, `gensym`, quasiquote, `macex1`/`macex`.
-- **M6 — modules.** `require`/`provide`, `only-in`, `prefix-in`. (`for-syntax` deferred.)
-- **M7 — standard library in blip.** `lib/std.blip`, growing.
-- **M8 — ergonomics.** `match`, `match*`, `use`, pipes, labelled args, `Result`, opaque types. Gate program: `programs/json.blip`, macro-free.
-- **M9 — tooling.** REPL with golden tests, span-carrying errors, formatter. (`assert` as doc-tests not implemented.)
-- **M10 — contracts and erased annotations.** `define/contract` checks at call time, `(x Type)` erases, `blip check` reports mismatches without running. Gate: `tests/contracts.v`.
+- **Breaking batch** — insertion-order tables plus `sort-table`, verbatim `print` / `println` / bare `display`, opt-in nested `;=>`, and the one-spelling removals (`fn`, `def`, `car`/`cdr`, `begin`, literal `match`).
+- **Macro auto-expansion** — bare macro calls expand at evaluation time, with a self-recursion guard and shadowing rules.
+- **Embedded V+JS** — `blip build` writes deterministic bytes; every example is compared machine-vs-node.
+- **Error pipelines** — `Result` combinators plus `use`, `match*`, and `let assert` in std.
+- **Deterministic tooling** — `check` (arity, exhaustiveness, `--strict`), `fmt` fixed point, `doc`, `lsp` parity with `run`.
+- **Fibers** — `spawn` / `resume` / `yield` with step budgets; machine only, emitter refuses cleanly.
+- **PEGs as data** — grammar fixtures independent of `match`, failures as `Result`.
+- **Numeric tower** — exact rationals, representation-strict equality, node parity.
+- **Modules as data** — `(module-paths)` answers the loaded set in order.
+- **Embedder surface** — frozen public API with stability notes, `blip.mod` capabilities, modular core.
+- **Packaging** — DEB, MSI, RPM, Snap, AppImage, Flatpak, each with CI install-smoke.
+- **Packages and tools** — resolution, verified installs, tool shims, workspaces, project lifecycle, introspection.
 
 ## Verified numbers
 
-A stack depth of zero at the end of a quarter-million tail calls is the whole point: the frame in tail position is reused rather than pushed.
-
 ```
-ok   self tail call 250k => 250000   (steps=7000020, kont=0)
+ok   self tail call 250k => 250000   (steps=7000021, kont=0)
 ok   mutual tail call 2e4 => pong   (steps=400020,  kont=0)
-ok   tail in cond 1e5 => 100000     (steps=2900021,  kont=0)
+ok   tail in cond 1e5 => 100000     (steps=2900021, kont=0)
 ok   non-tail fib => 6765           (steps=503488,   kont=0)
 ```
 
-Twenty-two suites run in CI with zero `FAIL` lines, plus the reader probe over every example, the prelude, and both proof programs — and a C smoke test over the embedding library.
+Suites run in CI with zero `FAIL` lines, plus the reader probe over every example, the prelude, and both proof programs.
 
 ## Next
 
-- **Full fiber suspension**: parking and resuming continuations. `yield` exists as an identity hook; the heap stack is already shaped for it.
-- **WASM backend**: running blip programs in the browser without a server.
-- **`for-syntax`** imports, and **`assert` as doc-tests**.
-- A growing prelude: every new `lib/std.blip` name is ordinary blip, or the feature is missing.
+- **Core shrink follow-through** — migrate `loop` / `dotimes` / `as->` / `cond->` / `struct-out` / `provide` to std macros now the expansion mechanism exists.
+- **WASM backend** — run blip programs in the browser without a server.
+- **A growing prelude** — every new `lib/std.blip` name is ordinary blip, or the feature is missing.
 
----
-
-Start with [getting started](getting-started.html), learn the language in the [tour](tour.html), or try it live in the [playground](playground.html).
+Start with [getting started](getting-started.html), learn in the [tour](tour.html) or [Y minutes](y-min.html), measure in [benchmarks](benchmarks.html).
