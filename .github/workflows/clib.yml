@@ -6,7 +6,7 @@ name: clib
 # and limits -- and asserts every answer. A green run that printed nothing
 # would mean nothing, so the job greps the final marker line too.
 #
-# Toolchain: stock V 0.5.2, identical to ci.yml and release.yml.
+# Toolchain: stock V 0.5.3, identical to ci.yml and release.yml.
 # See ci.yml for why the release archive (not a master build) is used.
 
 on:
@@ -16,8 +16,7 @@ on:
   workflow_dispatch:
 
 env:
-  V_VERSION: 0.5.2
-  V_MACOS_V3_NO_FALLBACK: '1'
+  V_VERSION: 0.5.3
 
 jobs:
   build:

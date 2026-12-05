@@ -24,76 +24,10 @@ v2 uses one spelling per idea: `def`, `fn`, `car`/`cdr`, `begin`, literal
 or `blip migrate`, never with a compat flag in core. Type information is
 optional and erased: annotations plus runtime contracts, opt-in per program.
 
-## Status
-
-The machine runs real programs: the reader parses all eight example programs,
-and the machine evaluates closures, arithmetic, branching, `loop`, `dotimes`,
-`letrec`, `cond`, `match`/`match*`, macros (including bare-call auto-expansion),
-structs and modules.
-
-Working on top of that: a REPL with golden tests, errors as values with
-source-context frames, real programs in `programs/` (brainfuck, json,
-config, csv, lint, markdown, peg, pratt), a JavaScript backend (`blip build`,
-`blip emit-js`) with machine-vs-node parity, a veb bridge that serves the
-website from blip handlers, machine-generated prims (`tools/genprims.vsh`), a C
-embedding library (`clib/blip.h`, guide in `docs/c-lib.md`), packaging
-(DEB, MSI, RPM, Snap, AppImage, Flatpak), a package system (`blip pkg`,
-`blip toolchain`), and editor support (`blip lsp` plus a [VS Code extension](https://marketplace.visualstudio.com/items?itemName=blip-lang.vscode-blip&ssr=false#review-details)
-and setup guides for [Kate](editors/kate/README.md), [Vim/Neovim](editors/vim/README.md),
-[Helix](editors/helix/README.md), [Zed](editors/zed/README.md) (plus a [Zed extension](editors/zed-ext)),
-and [Emacs](editors/emacs/README.md)).
-Recent changes are recorded in
-`CHANGELOG.md`.
-
-| | |
-|---|---|
-| `docs/000-blip-design.md` | the design document: motivation, language, architecture, trade-offs, comparisons |
-| `docs/010-roadmap.md` | the v1 plan (archive): embedding, the REPL, the example programs, the veb final phase |
-| `docs/011-v2-roadmap.md` | the v2 record: breaking batch, reference tracks, tooling, stdlib, packaging |
-| `docs/012-macro-auto-expansion.md` | bare macro calls expand at evaluation time |
-| `vlib/blip/` | the implementation: value representation, reader, printer, machine, primitives |
-| `examples/` | the eight programs that define the syntax; all run |
-| `tests/tail_calls.v` | tail calls, including mutual recursion, stay flat |
-| `tests/non_tail.v` | non-tail sibling calls, the case the environment bug hid in |
-| `tests/loop_forms.v` | `loop`, `dotimes` and `letrec` |
-| `tests/binding_forms.v` | `let`, `let*`, `letrec`, rest parameters, shadowing, no leaking |
-| `tests/embedding.v` | the machine as a value: independent machines, limits, surviving bad programs |
-| `tests/repl_golden.v` | the REPL in-process plus a stdin-to-stdout golden fixture |
-| `tests/examples_run.v` | all eight examples run to their markers |
-| `tests/programs_run.v` | all eight programs run to their markers |
-| `tests/emit_js.v` | the JS backend: examples emit and run identically under node |
-| `tests/lsp.v` | diagnostics over stdio agree with `blip run` |
-| `tests/hostile.v` | hostile input becomes values, never panics |
-| `tests/unit.v` | direct library calls, one per `pub fn` (includes the install-pin check) |
-| `tests/api_coverage.v` | every public function is engaged by a test or program |
-| `tests/fibers.v` | fibers: spawn, resume, yield, budgets, refusals |
-| `tests/veb_bridge.v` | a blip handler closure registers and dispatches |
-| `tests/embed_api.v` | the embed facade + machine extension surface, end to end |
-| `tests/provenance.v` | runtime values carry source spans; `source-location` exposes them |
-| `tests/genprims.v` | every generated prim's value, arity, and type errors |
-| `tests/multi_use.v` | `use` loads into the one running machine: definitions cross the boundary |
-| `tests/value_to_datum.v` | `value_to_datum`: values convert back to AST nodes (the macro path's inverse direction) |
-| `tests/macros_gate.v` | the embedded-machine macro path: pure shapes convert end-to-end, complex shapes refuse by error |
-| `tests/contracts.v` | contracts and erased annotations, plus `match*` arity and exhaustiveness |
-| `tests/pkg_cli.v` | packages: resolution, verified installs, workspaces |
-| `tests/project.v` | project lifecycle: new/init, tools, toolchain versions |
-
-### Verified
-
-```text
-ok   self tail call 250k => 250000   (steps=7000020, kont=0)
-ok   mutual tail call 2e4 => pong   (steps=400020,  kont=0)
-ok   tail in cond 1e5 => 100000     (steps=2900021,  kont=0)
-ok   non-tail fib => 6765           (steps=503488,   kont=0)
-```
-
-A stack depth of `0` at the end of a quarter-million tail calls is the whole point: the
-frame in tail position is reused rather than pushed.
-
 ## Install
 
-Requires stock V 0.5.2 — the official release archive
-(`https://github.com/vlang/v/releases/tag/0.5.2`), not a master build.
+Requires stock V 0.5.3 — the official release archive
+(`https://github.com/vlang/v/releases/tag/0.5.3`), not a master build.
 Use `-cc gcc`: the default C backend fails on this checkout, and CI uses
 the same flag.
 
@@ -111,7 +45,7 @@ irm https://metif12.github.io/blip/install.ps1 | iex
 
 ### Docker
 
-Three toolchains, each fetching the stock V 0.5.2 release, in
+Three toolchains, each fetching the stock V 0.5.3 release, in
 `docker/`. CI builds and runs all three on every push.
 
 ```sh
@@ -134,7 +68,7 @@ git clone https://github.com/metif12/blip.git && cd blip
 v -cc gcc -path 'vlib|@vlib' -o blip main.v
 ```
 
-The `v` there must be stock 0.5.2 (see above) — a master build resolves
+The `v` there must be stock 0.5.3 (see above) — a master build resolves
 project modules differently and fails the build. `install.sh` does the
 whole thing: download the release V, then build blip.
 
@@ -150,7 +84,7 @@ v -cc gcc -path 'vlib|@vlib' -o reader_probe reader_probe.v   # every example pa
 
 ## Four findings from M0
 
-All verified on V 0.5.2 by the programs in `src/`. These are the reason the
+All verified on V 0.5.2 by the programs in `src/` (re-run per §7.2 on every compiler sync). These are the reason the
 `Value` representation looks the way it does.
 
 1. **A boxed sum type cannot represent a pair.** `struct cons_v { tail Lst }`
@@ -172,28 +106,6 @@ All verified on V 0.5.2 by the programs in `src/`. These are the reason the
    carries one method for this reason.
 
 Findings 1 and 2 are worth reporting upstream to the V project.
-
-## Roadmap
-
-v2 is the current line, recorded in `docs/011-v2-roadmap.md`:
-
-| Track | Contents |
-|---|---|
-| A | breaking batch: behavior fixes plus the one-spelling removals, with macro auto-expansion |
-| B | reference tracks: embedded V+JS, error pipelines, deterministic tooling, fibers, PEGs, tower, modules |
-| C | tooling: check, fmt, doc, lsp, build |
-| D | stdlib in ordinary blip: result, seq, string, table, fs/time/json/csv, test |
-| E | embedder surface: public API line, manifest features, modular core |
-| F | packaging: DEB, MSI, RPM, Snap, AppImage, Flatpak |
-| G | packages and tools: resolution, verified installs, workspaces, lifecycle |
-| H | performance: bench harness first, fast paths, bytecode only on numbers, JS as JIT |
-
-Section 7 of `docs/010-roadmap.md` is the upkeep checklist: syncing against a new V,
-re-running the representation probes, and keeping the known-broken list honest.
-The compiler sync is the one that matters most, because a new V release can
-change vlib signatures the generated prims bind (see `tools/genprims.vsh`
-`--check`), resolve modules differently, or miscompile a construct this
-project relies on.
 
 ## Branches and releases
 

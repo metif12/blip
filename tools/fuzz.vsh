@@ -100,7 +100,7 @@ fn main() {
 		input := mutate(base)
 		path := os.join_path('tmp', 'fuzz', 'case.blip')
 		os.write_file(path, input) or { i++; continue }
-		res := os.execute('${blip_bin} run "${path}"')
+		res := os.exec([blip_bin, 'run', path])
 		if crashed(res) {
 			crashes++
 			println('CRASH #${i}: exit ${res.exit_code}')

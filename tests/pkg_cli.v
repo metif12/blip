@@ -50,9 +50,14 @@ fn crashed(res os.Result) bool {
 	return res.exit_code < 0 || res.output.contains('V panic')
 }
 
-// git runs one git command in dir, quoted for spaces.
-fn git(dir string, args string) os.Result {
-	return os.execute('git -C "${dir}" ${args}')
+// git runs one git command in dir, as an argument array (no shell, no
+// quoting games with spaces).
+fn git(dir string, args []string) os.Result {
+	mut cmd := ['git', '-C', dir]
+	for a in args {
+		cmd << a
+	}
+	return os.exec(cmd)
 }
 
 // mk_repo builds a local package repo: one commit per tag, each tag with
@@ -63,19 +68,20 @@ fn (mut s Suite) mk_repo(dir string, versions []string, contents []string) {
 		s.record('mk_repo ${dir}', false, 'mkdir: ${err.msg()}')
 		return
 	}
-	os.execute('git init --quiet "${dir}"')
+	os.exec(['git', 'init', '--quiet', dir])
 	for i, tag in versions {
 		os.write_file(os.join_path(dir, 'blip.blip'), contents[i]) or {
 			s.record('mk_repo ${tag}', false, 'write: ${err.msg()}')
 			return
 		}
-		os.execute('git -C "${dir}" add -A')
-		r := os.execute('git -C "${dir}" -c user.name=t -c user.email=t@t commit --quiet -m "${tag}"')
+		git(dir, ['add', '-A'])
+		r := git(dir, ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '--quiet',
+			'-m', tag])
 		if r.exit_code != 0 {
 			s.record('mk_repo ${tag}', false, 'commit: ${snippet(r.output)}')
 			return
 		}
-		t := os.execute('git -C "${dir}" tag "${tag}"')
+		t := git(dir, ['tag', tag])
 		if t.exit_code != 0 {
 			s.record('mk_repo ${tag}', false, 'tag: ${snippet(t.output)}')
 			return
@@ -157,7 +163,7 @@ fn main() {
 	}
 
 	// G1: three requesters, one pin.
-	upd := os.execute('${blip_bin} pkg update')
+	upd := os.exec([blip_bin, 'pkg', 'update'])
 	s.record('pkg update exits 0', upd.exit_code == 0, snippet(upd.output))
 	locked := pkg.read_lock('.')
 	mut db_pin := pkg.Pin{}
@@ -174,15 +180,15 @@ fn main() {
 	s.record('G1 installed content is the pin', db_src.contains('"1.2.0"'), snippet(db_src))
 	s.record('G1 path copy installed', os.exists('blip_modules/shop/shared/blip.blip'), 'shared copied')
 	lock_once := os.read_file('blip.lock') or { '' }
-	upd2 := os.execute('${blip_bin} pkg update')
+	upd2 := os.exec([blip_bin, 'pkg', 'update'])
 	lock_twice := os.read_file('blip.lock') or { '' }
 	s.record('G1 update deterministic', upd2.exit_code == 0 && lock_once == lock_twice
 		&& lock_once != '', 'identical lock bytes')
 
 	// G5: the spanning program runs; clean room reproduces.
-	ver := os.execute('${blip_bin} pkg verify')
+	ver := os.exec([blip_bin, 'pkg', 'verify'])
 	s.record('pkg verify clean', ver.exit_code == 0, snippet(ver.output))
-	run := os.execute('${blip_bin} run prog.blip')
+	run := os.exec([blip_bin, 'run', 'prog.blip'])
 	s.record('G5 spanning program runs', run.exit_code == 0
 		&& run.output.contains('1.2.0+0.9.0+shared'), snippet(run.output))
 
@@ -192,38 +198,38 @@ fn main() {
 	os.chdir(clean) or {
 		s.record('G5 clean-room', false, 'chdir clean: ${err.msg()}')
 	}
-	inst := os.execute('${blip_bin} pkg install')
+	inst := os.exec([blip_bin, 'pkg', 'install'])
 	s.record('G5 clean-room install', inst.exit_code == 0, snippet(inst.output))
 	s.record('G5 lock identical', (os.read_file('blip.lock') or { '' }) == lock_once
 		&& lock_once != '', 'reproduced')
-	run2 := os.execute('${blip_bin} run prog.blip')
+	run2 := os.exec([blip_bin, 'run', 'prog.blip'])
 	s.record('G5 clean-room runs', run2.exit_code == 0
 		&& run2.output.contains('1.2.0+0.9.0+shared'), snippet(run2.output))
 
 	// G7: env and why against the pristine work tree.
 	os.chdir(work) or {}
-	env := os.execute('${blip_bin} env')
+	env := os.exec([blip_bin, 'env'])
 	mut norm := env.output.replace('\r', '').replace('\\', '/').replace(work.replace('\\',
 		'/'), '<work>').replace(mirror.replace('\\', '/'), '<mirror>').trim_space()
 	want_env := 'blip.version 0.1.0\nblip.dir <work>\nblip.manifest <work>/blip.mod\nblip.module shop\nblip.workspace client,server\nblip.lock <work>/blip.lock\nblip.modules <work>/blip_modules\nblip.bin <work>/.blip/bin\nblip.mirror <mirror>'
 	s.record('G7 env golden', env.exit_code == 0 && norm == want_env, snippet(norm))
-	why := os.execute('${blip_bin} pkg why acme/db')
+	why := os.exec([blip_bin, 'pkg', 'why', 'acme/db'])
 	want_why := 'acme/db v1.2.0\n  blip.mod wants >=1.0.0\n  client/blip.mod wants =1.2.0\n  server/blip.mod wants >=1.1.0'
 	s.record('G7 why names requesters', why.exit_code == 0
 		&& why.output.replace('\r', '').trim_space() == want_why, snippet(why.output))
-	why2 := os.execute('${blip_bin} pkg why shop/shared')
+	why2 := os.exec([blip_bin, 'pkg', 'why', 'shop/shared'])
 	s.record('G7 why covers path deps', why2.exit_code == 0
 		&& why2.output.contains('server/blip.mod wants path:../shared'), snippet(why2.output))
-	why3 := os.execute('${blip_bin} pkg why nope/nothing')
+	why3 := os.exec([blip_bin, 'pkg', 'why', 'nope/nothing'])
 	s.record('G7 why refuses unknown', why3.exit_code == 1
 		&& why3.output.contains('no manifest requires'), snippet(why3.output))
 
 	// G2: tamper, then verify and reinstall fail loudly.
 	os.write_file('blip_modules/acme/db/blip.blip', db_src + '; tampered\n') or {}
-	bad_ver := os.execute('${blip_bin} pkg verify')
+	bad_ver := os.exec([blip_bin, 'pkg', 'verify'])
 	s.record('G2 verify fails on tamper', bad_ver.exit_code == 1
 		&& bad_ver.output.contains('checksum mismatch'), snippet(bad_ver.output))
-	bad_inst := os.execute('${blip_bin} pkg install acme/db')
+	bad_inst := os.exec([blip_bin, 'pkg', 'install', 'acme/db'])
 	s.record('G2 reinstall fails on tamper', bad_inst.exit_code == 1
 		&& bad_inst.output.contains('checksum'), snippet(bad_inst.output))
 

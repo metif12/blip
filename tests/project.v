@@ -36,25 +36,38 @@ fn crashed(res os.Result) bool {
 	return res.exit_code < 0 || res.output.contains('V panic')
 }
 
+// blip_version runs the PATH-resolved shim: the pin under test lives in
+// PATH, not in a binary path the suite holds. A .bat shim is not an
+// executable, so Windows goes through cmd explicitly (fixed arguments,
+// not a command string).
+fn blip_version() os.Result {
+	$if windows {
+		return os.exec(['cmd', '/c', 'blip', 'version'])
+	} $else {
+		return os.exec(['blip', 'version'])
+	}
+}
+
 fn (mut s Suite) mk_repo(dir string, tag string, files map[string]string) {
 	os.mkdir_all(dir) or {
 		s.record('mk_repo ${dir}', false, 'mkdir: ${err.msg()}')
 		return
 	}
-	os.execute('git init --quiet "${dir}"')
+	os.exec(['git', 'init', '--quiet', dir])
 	for path, content in files {
 		os.write_file(os.join_path(dir, path), content) or {
 			s.record('mk_repo ${tag}', false, 'write: ${err.msg()}')
 			return
 		}
 	}
-	os.execute('git -C "${dir}" add -A')
-	r := os.execute('git -C "${dir}" -c user.name=t -c user.email=t@t commit --quiet -m "${tag}"')
+	os.exec(['git', '-C', dir, 'add', '-A'])
+	r := os.exec(['git', '-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit',
+		'--quiet', '-m', tag])
 	if r.exit_code != 0 {
 		s.record('mk_repo ${tag}', false, 'commit: ${snippet(r.output)}')
 		return
 	}
-	t := os.execute('git -C "${dir}" tag "${tag}"')
+	t := os.exec(['git', '-C', dir, 'tag', tag])
 	if t.exit_code != 0 {
 		s.record('mk_repo ${tag}', false, 'tag: ${snippet(t.output)}')
 		return
@@ -86,7 +99,7 @@ fn main() {
 	}
 
 	// ---- G6: new scaffolds a project that runs and tests clean --------
-	r := os.execute('${blip_bin} new hello')
+	r := os.exec([blip_bin, 'new', 'hello'])
 	s.record('new scaffolds', r.exit_code == 0 && r.output.contains('created'), snippet(r.output))
 	s.record('new writes blip.mod', os.read_file('hello/blip.mod') or { '' }.contains('(module hello)'),
 		'module hello')
@@ -94,37 +107,37 @@ fn main() {
 		println('FAIL setup => cannot chdir hello')
 		return
 	}
-	run := os.execute('${blip_bin} run main.blip')
+	run := os.exec([blip_bin, 'run', 'main.blip'])
 	s.record('new project runs', run.exit_code == 0 && run.output.contains('hello, world'),
 		snippet(run.output))
-	tst := os.execute('${blip_bin} test main.blip')
+	tst := os.exec([blip_bin, 'test', 'main.blip'])
 	s.record('new project tests', tst.exit_code == 0 && tst.output.contains('expectations passed'),
 		snippet(tst.output))
 	os.chdir(base) or {}
-	dup := os.execute('${blip_bin} new hello')
+	dup := os.exec([blip_bin, 'new', 'hello'])
 	s.record('new refuses existing', dup.exit_code != 0, snippet(dup.output))
 
 	// ---- G6: init tops up an existing directory without clobbering -----
 	os.mkdir_all('started') or {}
 	os.write_file('started/stray.txt', 'mine\n') or {}
 	os.chdir('started') or {}
-	init := os.execute('${blip_bin} init myapp')
+	init := os.exec([blip_bin, 'init', 'myapp'])
 	s.record('init scaffolds', init.exit_code == 0, snippet(init.output))
 	s.record('init keeps user files', os.exists('stray.txt'), 'stray kept')
 	s.record('init names the module', os.read_file('blip.mod') or { '' }.contains('(module myapp)'),
 		'module myapp')
-	run2 := os.execute('${blip_bin} run main.blip')
-	tst2 := os.execute('${blip_bin} test main.blip')
+	run2 := os.exec([blip_bin, 'run', 'main.blip'])
+	tst2 := os.exec([blip_bin, 'test', 'main.blip'])
 	s.record('init project runs', run2.exit_code == 0, snippet(run2.output))
 	s.record('init project tests', tst2.exit_code == 0 && tst2.output.contains('expectations passed'),
 		snippet(tst2.output))
-	again := os.execute('${blip_bin} init')
+	again := os.exec([blip_bin, 'init'])
 	s.record('init is idempotent', again.exit_code == 0 && again.output.contains('already a blip project'),
 		snippet(again.output))
 	os.chdir(base) or {}
 	os.mkdir_all('noname') or {}
 	os.chdir('noname') or {}
-	os.execute('${blip_bin} init')
+	os.exec([blip_bin, 'init'])
 	s.record('init defaults to dir name',
 		os.read_file('blip.mod') or { '' }.contains('(module noname)'), 'module noname')
 	os.chdir(base) or {}
@@ -142,11 +155,11 @@ fn main() {
 	os.chdir('tools') or {}
 	old_mirror := os.getenv('BLIP_PKG_MIRROR')
 	os.setenv('BLIP_PKG_MIRROR', mirror, true)
-	inst := os.execute('${blip_bin} install acme/greet')
+	inst := os.exec([blip_bin, 'install', 'acme/greet'])
 	s.record('install links tools', inst.exit_code == 0 && inst.output.contains('installed greet'),
 		snippet(inst.output))
 	// The default convention: no stanza, root tool.blip, repo-named tool.
-	inst2 := os.execute('${blip_bin} install acme/fortune')
+	inst2 := os.exec([blip_bin, 'install', 'acme/fortune'])
 	s.record('install defaults to tool.blip', inst2.exit_code == 0
 		&& inst2.output.contains('installed fortune'), snippet(inst2.output))
 	bindir := os.real_path(os.join_path('.blip', 'bin'))
@@ -157,11 +170,13 @@ fn main() {
 	os.setenv('PATH', bindir + os.path_delimiter + blip_home + os.path_delimiter + os.getenv('PATH'),
 		true)
 	$if windows {
-		got := os.execute('greet.bat')
+		// A .bat wrapper is not an executable: cmd runs it, with a fixed
+		// argument array rather than a command string.
+		got := os.exec(['cmd', '/c', 'greet.bat'])
 		s.record('tool runs from PATH', got.exit_code == 0 && got.output.contains('greetings from greet'),
 			snippet(got.output))
 	} $else {
-		got := os.execute('greet')
+		got := os.exec(['greet'])
 		s.record('tool runs from PATH', got.exit_code == 0 && got.output.contains('greetings from greet'),
 			snippet(got.output))
 	}
@@ -176,38 +191,35 @@ fn main() {
 		&& os.exists(tools[0].bat), if tools.len == 1 { tools[0].name } else { 'no tools' })
 
 	// ---- G4: two toolchains side by side, per-project pins ---------------
-	// A second version is a second binary: rebuild with the fixture flag
+	// A second version is a second binary: rebuild with the fixture version
 	// so `version` genuinely differs, then ship both as release artifacts
 	// in a local release base (no network, same seam as BLIP_PKG_MIRROR).
-	// NOTE: the build runs unquoted through cmd, so every path here must
-	// be space-free (temp dirs are); spaces fail loudly below, not weirdly.
+	// Argument arrays carry spaces verbatim, so temp dirs with spaces are
+	// fine; the command-string quoting they replaced is gone.
 	repo := prev
-	if repo.contains(' ') || base.contains(' ') {
-		s.record('G4 paths spaceless', false, 'spaces would break cmd quoting')
-		return
-	}
 	src2 := os.join_path(base, 'src2')
 	os.mkdir_all(src2) or {}
 	bin_name := toolchain.binary_name()
 	os.chdir(repo) or {}
-	fx := os.execute('v -d fixture_version_2 -cc gcc -path vlib^|@vlib -o ${src2}/${bin_name} main.v')
+	fx := os.exec(['v', '-d', 'blip_version=0.2.0-fixture', '-cc', 'gcc', '-path', 'vlib|@vlib',
+		'-o', '${src2}/${bin_name}', 'main.v'])
 	os.chdir(base) or {}
 	s.record('G4 fixture binary builds', fx.exit_code == 0, snippet(fx.output))
 	art := toolchain.artifact_file()
 	rb := os.join_path(base, 'releases')
 	os.mkdir_all(os.join_path(rb, 'v0.1.0')) or {}
 	os.mkdir_all(os.join_path(rb, 'v0.2.0-fixture')) or {}
-	os.execute('tar -a -cf "${rb}/v0.1.0/${art}" -C "${blip_home}" "${bin_name}"')
-	os.execute('tar -a -cf "${rb}/v0.2.0-fixture/${art}" -C "${src2}" "${bin_name}"')
+	os.exec(['tar', '-a', '-cf', '${rb}/v0.1.0/${art}', '-C', blip_home, bin_name])
+	os.exec(['tar', '-a', '-cf', '${rb}/v0.2.0-fixture/${art}', '-C', src2, bin_name])
 	thome := os.join_path(base, 'thome')
 	old_blip_home := os.getenv('BLIP_HOME')
 	os.setenv('BLIP_HOME', thome, true)
 	old_rel_base := os.getenv('BLIP_RELEASE_BASE')
 	os.setenv('BLIP_RELEASE_BASE', rb, true)
-	i1 := os.execute('${blip_bin} toolchain install 0.1.0')
+	i1 := os.exec([blip_bin, 'toolchain', 'install', '0.1.0'])
 	s.record('G4 install 0.1.0', i1.exit_code == 0 && os.exists(os.join_path(thome,
 		'versions/0.1.0/${bin_name}')), snippet(i1.output))
-	i2 := os.execute('${blip_bin} toolchain install 0.2.0-fixture')
+	i2 := os.exec([blip_bin, 'toolchain', 'install', '0.2.0-fixture'])
 	s.record('G4 install 0.2.0-fixture', i2.exit_code == 0, snippet(i2.output))
 	s.record('G4 lib snapshots beside the binary',
 		os.exists(os.join_path(thome, 'versions/0.2.0-fixture/lib/std.blip')), 'std.blip')
@@ -215,37 +227,37 @@ fn main() {
 	os.mkdir_all('projA/sub') or {}
 	os.mkdir_all('projB') or {}
 	os.chdir('projA') or {}
-	os.execute('${blip_bin} toolchain use 0.2.0-fixture')
+	os.exec([blip_bin, 'toolchain', 'use', '0.2.0-fixture'])
 	os.chdir(os.join_path(base, 'projB')) or {}
-	os.execute('${blip_bin} toolchain use 0.1.0')
-	def := os.execute('${blip_bin} toolchain default 0.1.0')
+	os.exec([blip_bin, 'toolchain', 'use', '0.1.0'])
+	def := os.exec([blip_bin, 'toolchain', 'default', '0.1.0'])
 	s.record('G4 default sets', def.exit_code == 0, snippet(def.output))
-	lst := os.execute('${blip_bin} toolchain list')
+	lst := os.exec([blip_bin, 'toolchain', 'list'])
 	s.record('G4 list shows both', lst.output.contains('0.1.0') && lst.output.contains('0.2.0-fixture'),
 		snippet(lst.output))
-	shim := os.execute('${blip_bin} toolchain shim')
+	shim := os.exec([blip_bin, 'toolchain', 'shim'])
 	s.record('G4 shim installs', shim.exit_code == 0, snippet(shim.output))
 	os.setenv('PATH', os.join_path(thome, 'bin') + os.path_delimiter + os.getenv('PATH'), true)
 	os.chdir(os.join_path(base, 'projA')) or {}
-	va := os.execute('blip version')
+	va := blip_version()
 	s.record('G4 pin selects A', va.exit_code == 0 && va.output.contains('0.2.0-fixture'),
 		snippet(va.output))
 	os.chdir('sub') or {}
-	vsub := os.execute('blip version')
+	vsub := blip_version()
 	s.record('G4 pin applies in subdirs', vsub.exit_code == 0
 		&& vsub.output.contains('0.2.0-fixture'), snippet(vsub.output))
 	os.chdir(os.join_path(base, 'projB')) or {}
-	vb := os.execute('blip version')
+	vb := blip_version()
 	s.record('G4 pin selects B', vb.exit_code == 0 && vb.output.contains('blip 0.1.0'),
 		snippet(vb.output))
 	os.setenv('BLIP_VERSION', '0.1.0', true)
 	os.chdir(os.join_path(base, 'projA')) or {}
-	ve := os.execute('blip version')
+	ve := blip_version()
 	s.record('G4 env wins over pin', ve.exit_code == 0 && ve.output.contains('blip 0.1.0'),
 		snippet(ve.output))
 	os.setenv('BLIP_VERSION', '', true)
 	os.chdir(os.join_path(base, 'projB')) or {}
-	rm := os.execute('${blip_bin} toolchain remove 0.2.0-fixture')
+	rm := os.exec([blip_bin, 'toolchain', 'remove', '0.2.0-fixture'])
 	s.record('G4 remove drops a version', rm.exit_code == 0
 		&& !os.is_dir(os.join_path(thome, 'versions/0.2.0-fixture')), snippet(rm.output))
 	os.setenv('BLIP_HOME', old_blip_home, true)

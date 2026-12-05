@@ -45,13 +45,12 @@ import strings
 // most often once the language is installed.
 
 // version is the blip version `blip version` reports. The fixture build
-// (`v -d fixture_version_2`) recompiles with a second version so two
-// toolchains can sit side by side in the G4 gate.
-$if fixture_version_2 {
-	const version = '0.2.0-fixture'
-} $else {
-	const version = '0.1.0'
-}
+// (`v -d blip_version=0.2.0-fixture`) recompiles with a second version so two
+// toolchains can sit side by side in the G4 gate. `$d` with a default, not
+// `$if`: stock 0.5.2 rejects `$if` on a flag the build did not define, so a
+// `$if fixture_version_2` shape fails the plain build while the fixture
+// build passes. A `$d` default keeps both green.
+const version = $d('blip_version', '0.1.0')
 
 fn exit_code(code int) {
 	exit(code)

@@ -231,20 +231,21 @@ users, so the risk is wasted effort, not missed SLAs.
 This is the highest-value recurring task and the one most likely to break
 silently.
 
-**Why it is delicate.** The project targets stock V **0.5.2** (the official
-release, `V 0.5.2 7647ce1`) -- not vlang/v master, which reports the same
-version string for other commits while resolving modules differently. A new
-release can change vlib signatures the generated prims bind, resolve modules
-differently, or miscompile a construct this project relies on. DATED
-2026-11-13: the 0.5.2 release miscompiles `iface as &T` for an interface
-holding a `&T` (panics with "cannot cast `unknown`", while dispatch and
-`as T` work), miscompiles field access and rebinding on the narrowed value
-of `is &T`, and emits references to `str_intp` helpers for `.str()` called
-directly on a `!`-unwrap that do not link. `vlib/blip/mod.v` (smart-cast
-accessors plus a helper for the string case), `tools/genprims.vsh` (own
-JSON parser), and the test files (bind-before-`.str()`) all work around
-this. Re-verify each workaround with a minimal probe before removing it;
-see §7.3.
+**Why it is delicate.** The project targets stock V **0.5.3** (the official
+release, `V 0.5.3 c53fad0`) -- not vlang/v master, which reports a nearby
+version string for a different compiler while resolving modules differently.
+A new release can change vlib signatures the generated prims bind, resolve
+modules differently, or miscompile a construct this project relies on.
+DATED 2026-11-13 (verified on 0.5.2, still worked around): the 0.5.2 release
+miscompiles `iface as &T` for an interface holding a `&T` (panics with
+"cannot cast `unknown`", while dispatch and `as T` work), miscompiles field
+access and rebinding on the narrowed value of `is &T`, and emits references
+to `str_intp` helpers for `.str()` called directly on a `!`-unwrap that do
+not link. `vlib/blip/mod.v` (smart-cast accessors plus a helper for the
+string case), `tools/genprims.vsh` (`x.json2` on 0.5.2, top-level `json2`
+on 0.5.3 -- the pinned release is the only `json2` that matters), and the
+test files (bind-before-`.str()`) all work around this. Re-verify each
+workaround with a minimal probe before removing it; see §7.3.
 
 **Procedure.**
 
@@ -291,9 +292,10 @@ see §7.3.
    one line for the next session.
 
 **Also check when V moves:** the `-cc gcc` requirement, `NodeId` codegen
-(section 7.3), the `voidptr`-is-not-a-GC-root finding, and whether V's V3
-compiler has become the default on Linux, since that changes which backend CI
-is exercising relative to the Windows development machine.
+(section 7.3), the `voidptr`-is-not-a-GC-root finding, whether a new
+`os.execute`/`os.system` deprecation has become an error (0.5.3 only warns;
+the tree uses `os.exec`/`os.Process` throughout), and any new `$if` strictness
+(0.5.2 rejects unknown `$if` idents, so the tree uses `$d` with defaults).
 
 ### 7.1a Which V actually ran — check this before debugging anything else
 
@@ -301,19 +303,20 @@ Two things about the V installation are invisible in a passing build and very
 visible in a failing one. Both have already cost CI runs here.
 
 **The compiler is not the version.** vlang/v master and the `0.5.2` release
-both print `V 0.5.2`. The build hash after it is what distinguishes them
-(`7647ce1` is the release; anything else is a master build resolving
-project modules differently). Read `v version` in the log.
+both printed `V 0.5.2`. The build hash after it is what distinguishes them
+(`7647ce1` was the 0.5.2 release; `c53fad0` is the 0.5.3 release; anything
+else is a master build resolving project modules differently). Read
+`v version` in the log.
 
-**The compiler may not be the one you think, per platform.** On macOS, Linux and
-BSD, `v` tries the experimental **V3** compiler by default and *silently falls
-back* to the established compiler when V3 declines the program. The two resolve
-module paths differently, which is the whole story behind consecutive red CI
-runs reporting the same "unknown function" errors on a codebase that was fine.
-
-- `V_MACOS_V3_NO_FALLBACK=1` stops the fallback, so a Linux runner behaves like
-  the Windows development machine. Set in `.github/workflows/ci.yml`.
-- `v help build-c` documents `-old-compiler` and the related flags.
+**V3 is the default since 0.5.3, with no fallback.** On 0.5.2 and earlier,
+`v` on macOS, Linux and BSD tried the experimental **V3** compiler first and
+*silently fell back* to the established compiler when V3 declined the program
+(the two resolve module paths differently -- the whole story behind
+consecutive red CI runs reporting the same "unknown function" errors on a
+codebase that was fine). 0.5.3 removed the fallback (and the `-new-compiler`
+flag) along with `V_MACOS_V3_NO_FALLBACK`, so every platform now exercises
+the same backend. The workflows no longer set the variable; if it comes back
+in a log, the runner is older than the pin.
 
 Rule: when a build fails on files that compile locally from the same commit,
 suspect the toolchain before the code, and print `v version` before reading

@@ -25,10 +25,10 @@ in `CONTRIBUTING.md`, the plan in `docs/010-roadmap.md`, history in
 
 ## Build and test
 
-- Toolchain: stock V 0.5.2 (the official release, `V 0.5.2 7647ce1`),
+- Toolchain: stock V 0.5.3 (the official release, `V 0.5.3 c53fad0`),
   `-cc gcc` on every build; `V_VERSION` in `.github/workflows/ci.yml`
-  names it. On Linux also `V_MACOS_V3_NO_FALLBACK=1` (the V3 fallback
-  resolves modules differently; see roadmap §7.1a).
+  names it. V3 is the default compiler with no fallback (the
+  `V_MACOS_V3_NO_FALLBACK` era ended at 0.5.2; see roadmap §7.1a).
 - `v -cc gcc -path 'vlib|@vlib' -o blip.exe main.v`, then
   `v -path 'vlib|@vlib' run tests/<suite>.v`. The `-path` points the
   compiler at this repo's own `vlib/` for `import blip.*` (stock V has no

@@ -31,20 +31,12 @@ every half-finished interpreter is the thing people install.
 
 ## Build and test
 
-Requires stock V 0.5.2: the official release archive
-(`https://github.com/vlang/v/releases/tag/0.5.2`, reports itself as
-`V 0.5.2 7647ce1`). Not vlang/v master, which reports the same version
+Requires stock V 0.5.3: the official release archive
+(`https://github.com/vlang/v/releases/tag/0.5.3`, reports itself as
+`V 0.5.3 c53fad0`). Not vlang/v master, which reports a nearby version
 string for other commits while resolving project modules differently --
 see section 7.1a of `docs/010-roadmap.md`. The `V_VERSION` in
 `.github/workflows/ci.yml` names the release.
-
-On Linux, `v` defaults to its experimental V3 compiler and silently falls back
-to the established one, which resolves modules differently again. If you get a
-wall of `unknown function` errors on files that build fine, set this first:
-
-```sh
-export V_MACOS_V3_NO_FALLBACK=1
-```
 
 Always pass `-cc gcc`. The default C backend fails on this checkout, and CI uses
 the same flag so the two cannot drift apart.
@@ -67,15 +59,15 @@ v -cc gcc -path 'vlib|@vlib' -o reader_probe.exe reader_probe.v
 .\reader_probe.exe examples\*.blip
 ```
 
-All twenty-one suites must print no `FAIL` line and the reader probe must report zero
+All twenty-four suites must print no `FAIL` line and the reader probe must report zero
 diagnostics. The runners do not set a non-zero exit code yet, which is why CI
 greps for `FAIL`.
 
-The twenty-one are: `tail_calls`, `non_tail`, `loop_forms`, `binding_forms`,
+The twenty-four are: `tail_calls`, `non_tail`, `loop_forms`, `binding_forms`,
 `embedding`, `repl_golden`, `examples_run`, `programs_run`, `genprims`,
 `unit`, `api_coverage`, `emit_js`, `lsp`, `hostile`, `multi_use`,
-`value_to_datum`, `macros_gate`, `fibers`, `veb_bridge`, `embed_api`,
-`provenance`. (`CONTRIBUTING.md` said nine, then eleven, then twelve for
+`value_to_datum`, `macros_gate`, `contracts`, `fibers`, `veb_bridge`, `embed_api`,
+`provenance`, `pkg_cli`, `project`. (`CONTRIBUTING.md` said nine, then eleven, then twelve for
 a while after the rest were already in CI, which is the kind of drift this
 line exists to stop. The live list is the one in `.github/workflows/ci.yml`
 — if the two disagree, `ci.yml` wins.)

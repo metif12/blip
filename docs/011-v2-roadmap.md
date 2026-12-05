@@ -81,7 +81,7 @@ per release.
    `site/content/getting-started.md` and the CI comment — **done**:
    verified current, not rewritten. `getting-started.md`, `ci.yml`,
    both install scripts, `docker/*`, and `CONTRIBUTING.md` all name
-   stock V 0.5.2 from the release archive (unpin landed in `38ac7af`;
+   stock V 0.5.3 from the release archive (unpin landed in `38ac7af`;
    `unit.v` pins no `V_COMMIT`/clone in the install scripts and
    `V_VERSION` in every Dockerfile); §7.1 was already the
    stock-release procedure, repaired where it had rotted

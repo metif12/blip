@@ -628,7 +628,17 @@ fn (mut s Suite) lsp_api() {
 		println('FAIL serve => cannot write the frame: ${err.msg()}')
 		return
 	}
-	os.system('"${exe}" lsp < "tmp/lsp_in.txt" > "tmp/lsp_out.txt"')
+	// stdin comes from the frame file through os.Process pipes: os.exec has
+	// no stdin parameter, so a shell redirect cannot be spelled with it.
+	mut p := os.new_process(exe)
+	p.set_args(['lsp'])
+	p.set_stdin_path('tmp/lsp_in.txt')
+	p.set_redirect_stdio()
+	p.run()
+	served := p.stdout_slurp()
+	p.wait()
+	p.close()
+	os.write_file('tmp/lsp_out.txt', served) or {}
 	got := os.read_file('tmp/lsp_out.txt') or { '' }
 	s.record('serve answered on stdout', got.len > 0, '${got.len} bytes')
 	s.record('serve returned the capabilities', got.contains('capabilities'), 'capabilities')
@@ -763,7 +773,7 @@ fn (mut s Suite) manifest() {
 // ---- the stock toolchain, synced everywhere -------------------------------
 //
 // install_pins is the gate for the toolchain decision. blip builds against
-// ONE compiler -- stock V 0.5.2, the official release, not a master build --
+// ONE compiler -- stock V 0.5.3, the official release, not a master build --
 // and that decision is written in several places for two audiences: ci.yml
 // (plus clib/release/pages, which copy it) downloads it in CI,
 // install.sh / install.ps1 download it on a stranger's machine, and the
@@ -1421,7 +1431,7 @@ fn (mut s Suite) toolchain_pins() {
 	// unpack handles real tarballs too (system tar reads and writes them).
 	os.mkdir_all(os.join_path(ad, 'arch/inner')) or {}
 	os.write_file(os.join_path(ad, 'arch/inner/f.blip'), '(def x 1)\n') or {}
-	os.execute('tar -a -cf "${ad}/pkg.tgz" -C "${ad}/arch" inner')
+	os.exec(['tar', '-a', '-cf', '${ad}/pkg.tgz', '-C', '${ad}/arch', 'inner'])
 	toolchain.unpack(os.join_path(ad, 'pkg.tgz'), os.join_path(ad, 'unpacked')) or {
 		s.record('toolchain unpacks tarballs', false, err.msg())
 	}

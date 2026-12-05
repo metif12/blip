@@ -77,10 +77,11 @@ fn node_output(js string) string {
 	os.write_file(js_path, js) or { return 'ERROR: cannot write ${js_path}' }
 	os.rm('tmp/emit_check.out') or {}
 	out_path := os.join_path(os.getwd(), 'tmp', 'emit_check.out')
-	shelled := os.system('node "${js_path}" > "${out_path}" 2>&1')
-	if shelled != 0 {
+	r := os.exec(['node', js_path])
+	os.write_file(out_path, r.output) or {}
+	if r.exit_code != 0 {
 		got := os.read_file(out_path) or { '' }
-		return 'ERROR: node exited ${shelled}: ${got.limit(200)}'
+		return 'ERROR: node exited ${r.exit_code}: ${got.limit(200)}'
 	}
 	got := os.read_file(out_path) or { return 'ERROR: cannot read ${out_path}' }
 	os.rm(out_path) or {}
@@ -116,11 +117,12 @@ fn blip_file_output(path string) string {
 	os.mkdir_all('tmp') or {}
 	out_path := os.join_path(os.getwd(), 'tmp', 'emit_blip.out')
 	os.rm(out_path) or {}
-	shelled := os.system('"${blip_cli()}" run "${path}" > "${out_path}" 2>&1')
+	r := os.exec([blip_cli(), 'run', path])
+	os.write_file(out_path, r.output) or {}
 	got := os.read_file(out_path) or { '' }
 	os.rm(out_path) or {}
-	if shelled != 0 {
-		return 'ERROR: blip exited ${shelled}: ${got.trim_space().limit(200)}'
+	if r.exit_code != 0 {
+		return 'ERROR: blip exited ${r.exit_code}: ${got.trim_space().limit(200)}'
 	}
 	return got.trim_right('\n')
 }

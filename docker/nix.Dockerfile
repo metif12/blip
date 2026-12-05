@@ -3,7 +3,7 @@
 # blip on Nix.
 #
 # The toolchain comes from nixpkgs rather than a distro package manager, and
-# the V compiler is the same stock 0.5.2 release as the Alpine and Debian
+# the V compiler is the same stock 0.5.3 release as the Alpine and Debian
 # images. Nix is the third image because it is the third way people get
 # a C toolchain, not because the build is different.
 #
@@ -35,8 +35,8 @@ RUN nix-channel --update \
 # is. Without this `curl` is not found on the very first build command.
 ENV PATH=/nix/var/nix/profiles/default/bin:/root/.nix-profile/bin:$PATH
 
-# The compiler this project targets: the official 0.5.2 release.
-ARG V_VERSION=0.5.2
+# The compiler this project targets: the official 0.5.3 release.
+ARG V_VERSION=0.5.3
 
 WORKDIR /opt
 RUN curl -sSL -o v.zip "https://github.com/vlang/v/releases/download/${V_VERSION}/v_linux.zip" \

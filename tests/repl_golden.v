@@ -232,18 +232,29 @@ fn (mut s Suite) golden_stdin_to_stdout() bool {
 		'(print "never reached")',
 		'',
 	]
-	os.write_file(script, input.join('\n')) or {
+	// stdin comes from the script file, exactly like `< script` redirection,
+	// but through os.Process pipes: os.exec has no stdin parameter, and the
+	// point of this half is that the REAL binary reads REAL stdin.
+	script_text := input.join('\n')
+	os.write_file(script, script_text) or {
 		s.fail('golden stdin to stdout', 'cannot write ${script}')
 		return false
 	}
 	if os.exists(got) {
 		os.rm(got) or {}
 	}
-	// Shell redirection rather than an API call: V's os.execute has no stdin
-	// parameter, and the point of this half is that the REAL binary reads REAL
-	// stdin.
-	shell := '"${exe}" < "${script}" > "${got}"'
-	os.system(shell)
+	mut p := os.new_process(exe)
+	p.set_args([]string{})
+	p.set_stdin_path(script)
+	p.set_redirect_stdio()
+	p.run()
+	out := p.stdout_slurp()
+	p.wait()
+	p.close()
+	os.write_file(got, out) or {
+		s.fail('golden stdin to stdout', 'cannot write ${got}')
+		return false
+	}
 	mut actual := os.read_file(got) or {
 		s.fail('golden stdin to stdout', 'cannot read ${got}; the binary produced nothing')
 		return false
@@ -272,7 +283,7 @@ fn (mut s Suite) nested_expectations_are_documentation_by_default() bool {
 	root := repo_root()
 	exe := os.join_path(root, exe_name)
 	fix := os.join_path(root, 'tests', 'nested_ignored.blip')
-	code := os.system('"${exe}" test "${fix}" > "${os.join_path(os.vtmp_dir(), 'blip_nested.out')}" 2>&1')
+	code := os.exec([exe, 'test', fix]).exit_code
 	return s.passed('nested expectations are documentation by default', code == 0,
 		'a wrong nested ;=> still exits 0', 'exit was ${code}')
 }
@@ -287,8 +298,10 @@ fn (mut s Suite) nested_flag_checks_nested_prints() bool {
 	ignored := os.join_path(root, 'tests', 'nested_ignored.blip')
 	checked := os.join_path(root, 'tests', 'nested_checked.blip')
 	out := os.join_path(tmp, 'blip_nested_flag.out')
-	bad := os.system('"${exe}" test --nested "${ignored}" > "${out}" 2>&1')
-	good := os.system('"${exe}" test --nested "${checked}" > "${out}" 2>&1')
+	bad := os.exec([exe, 'test', '--nested', ignored]).exit_code
+	good_run := os.exec([exe, 'test', '--nested', checked])
+	os.write_file(out, good_run.output) or {}
+	good := good_run.exit_code
 	msg := os.read_file(out) or { '' }
 	ok := bad != 0 && good == 0
 	return s.passed('nested flag checks nested prints', ok,
@@ -306,8 +319,8 @@ fn (mut s Suite) doc_golden_matches() bool {
 	fix := os.join_path(root, 'tests', 'doc_demo.blip')
 	got_path := os.join_path(os.vtmp_dir(), 'blip_doc_demo.out')
 	want_path := os.join_path(root, 'tests', 'golden', 'doc_demo.md')
-	os.system('"${exe}" doc "${fix}" > "${got_path}" 2>&1')
-	got := os.read_file(got_path) or { '' }
+	got := os.exec([exe, 'doc', fix]).output
+	os.write_file(got_path, got) or {}
 	want := os.read_file(want_path) or { '' }
 	// CRLF would be a platform artifact, not a doc change: the CLI writes
 	// LF, and so does the golden.
@@ -324,8 +337,8 @@ fn (mut s Suite) doc_std_matches_api_page() bool {
 	root := repo_root()
 	exe := os.join_path(root, exe_name)
 	got_path := os.join_path(os.vtmp_dir(), 'blip_doc_std.out')
-	os.system('"${exe}" doc "${os.join_path(root, 'lib', 'std.blip')}" > "${got_path}" 2>&1')
-	got := os.read_file(got_path) or { '' }
+	got := os.exec([exe, 'doc', os.join_path(root, 'lib', 'std.blip')]).output
+	os.write_file(got_path, got) or {}
 	page := os.read_file(os.join_path(root, 'site', 'content', 'api.md')) or { '' }
 	lines := page.split_into_lines()
 	if lines.len < 4 {

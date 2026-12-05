@@ -1,14 +1,14 @@
 $ErrorActionPreference = 'Stop'
 
-# blip builds against stock V 0.5.2: the official release archive, not a
-# master build. A master build reports the same "V 0.5.2" version string for
+# blip builds against stock V 0.5.3: the official release archive, not a
+# master build. A master build reports a nearby version string for
 # different commits while resolving project modules differently, so "whatever
 # vlang/v master is this morning" is how an install works on Friday and fails
 # on Monday. The release archive is that compiler, byte for byte, on every
 # machine -- no source build, no vc bootstrap.
 #
 # Keep the version below in sync with .github/workflows/ci.yml.
-$VVersion = '0.5.2'
+$VVersion = '0.5.3'
 
 $BlipDir = if ($env:BLIP_INSTALL_DIR) { $env:BLIP_INSTALL_DIR } else { "$HOME\.blip" }
 $VDir    = if ($env:BLIP_V_DIR)       { $env:BLIP_V_DIR }       else { "$HOME\.blip-v" }

@@ -21,10 +21,9 @@ permissions:
   contents: write
 
 env:
-  V_VERSION: 0.5.2
+  V_VERSION: 0.5.3
 
   # See ci.yml for why the stock release (not a master build) is used.
-  V_MACOS_V3_NO_FALLBACK: '1'
 
 jobs:
   verify:

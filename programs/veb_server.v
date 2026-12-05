@@ -249,7 +249,7 @@ fn main() {
 	}
 
 	for path in ['/', '/about', '/getting-started', '/tour', '/cli', '/embedding', '/status', '/docs', '/benchmarks', '/y-min', '/docs/design', '/docs/spellings', '/docs/macros', '/docs/macro-expansion', '/docs/v-embedding', '/docs/c-api', '/docs/veb-bridge', '/docs/wasm', '/docs/v1-roadmap', '/docs/v2-roadmap'] {
-		// Stock 0.5.2 veb has no render_request test helper, so drive the
+		// Stock 0.5.3 veb has no render_request test helper, so drive the
 		// route methods with a hand-built context: same handlers a live
 		// server would call, same assertions on what they write.
 		mut ctx := Context{}

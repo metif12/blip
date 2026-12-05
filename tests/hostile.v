@@ -84,22 +84,23 @@ const cases = [
 ]
 
 // The CLI itself is hostile surface: wrong flags and missing files arrive
-// before any source is read.
+// before any source is read. Arguments ride an array, never a string: the
+// suite already distrusts this input, so it must not rejoin it for a shell.
 struct CliCase {
 	name      string
-	cmdline   string
+	cmdline   []string
 	want_exit int
 }
 
 const cli_cases = [
-	CliCase{ name: 'run with no file', cmdline: 'run', want_exit: 2 },
-	CliCase{ name: 'test with no file', cmdline: 'test', want_exit: 2 },
-	CliCase{ name: 'emit-js with no file', cmdline: 'emit-js', want_exit: 2 },
-	CliCase{ name: 'an unknown subcommand', cmdline: 'frobnicate', want_exit: 2 },
-	CliCase{ name: 'run of a missing file', cmdline: 'run tmp/does-not-exist.blip', want_exit: 1 },
-	CliCase{ name: 'run refuses a .lip file', cmdline: 'run tmp/does-not-exist.lip', want_exit: 1 },
-	CliCase{ name: 'test refuses a .lip file', cmdline: 'test tmp/does-not-exist.lip', want_exit: 1 },
-	CliCase{ name: 'check refuses a .lip file', cmdline: 'check tmp/does-not-exist.lip', want_exit: 1 },
+	CliCase{ name: 'run with no file', cmdline: ['run'], want_exit: 2 },
+	CliCase{ name: 'test with no file', cmdline: ['test'], want_exit: 2 },
+	CliCase{ name: 'emit-js with no file', cmdline: ['emit-js'], want_exit: 2 },
+	CliCase{ name: 'an unknown subcommand', cmdline: ['frobnicate'], want_exit: 2 },
+	CliCase{ name: 'run of a missing file', cmdline: ['run', 'tmp/does-not-exist.blip'], want_exit: 1 },
+	CliCase{ name: 'run refuses a .lip file', cmdline: ['run', 'tmp/does-not-exist.lip'], want_exit: 1 },
+	CliCase{ name: 'test refuses a .lip file', cmdline: ['test', 'tmp/does-not-exist.lip'], want_exit: 1 },
+	CliCase{ name: 'check refuses a .lip file', cmdline: ['check', 'tmp/does-not-exist.lip'], want_exit: 1 },
 ]
 
 struct Suite {
@@ -139,7 +140,7 @@ fn (mut s Suite) spawn_case(c Case, dir string, blip_bin string) {
 		println('FAIL ${c.name} => cannot write the case file: ${err.msg()}')
 		return
 	}
-	res := os.execute('${blip_bin} run "${path}"')
+	res := os.exec([blip_bin, 'run', path])
 	if crashed(res) {
 		s.fails++
 		s.checks++
@@ -164,7 +165,11 @@ fn (mut s Suite) spawn_case(c Case, dir string, blip_bin string) {
 
 // spawn_cli runs one CLI case.
 fn (mut s Suite) spawn_cli(c CliCase, blip_bin string) {
-	res := os.execute('${blip_bin} ${c.cmdline}')
+	mut argv := [blip_bin]
+	for a in c.cmdline {
+		argv << a
+	}
+	res := os.exec(argv)
 	if crashed(res) {
 		s.fails++
 		s.checks++
@@ -199,8 +204,8 @@ fn (mut s Suite) manifest_auto_applies(blip_bin string) {
 		s.record('manifest auto-applies setup', false, 'chdir: ${err.msg()}')
 		return
 	}
-	chk := os.execute('${blip_bin} check prog.blip')
-	run := os.execute('${blip_bin} run prog.blip')
+	chk := os.exec([blip_bin, 'check', 'prog.blip'])
+	run := os.exec([blip_bin, 'run', 'prog.blip'])
 	os.chdir(prev) or {}
 	s.record('manifest auto-applies to check', chk.exit_code == 1
 		&& chk.output.contains('blip.mod:3'),

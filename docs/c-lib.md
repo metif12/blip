@@ -23,7 +23,7 @@ call, print capture, file load, errors, sandbox, limits.
 
 ## Building
 
-Requires stock V 0.5.2 (same `V_VERSION` as `.github/workflows/ci.yml`;
+Requires stock V 0.5.3 (same `V_VERSION` as `.github/workflows/ci.yml`;
 `install.sh` downloads it). All commands run from the repo root.
 
 Linux (`.so`):

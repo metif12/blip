@@ -4,6 +4,36 @@ Recent changes and the work behind them, newest first. Each entry names its
 gate: a change without a test that fails without it does not land. The plan
 lives in `docs/010-roadmap.md`; this file is the record.
 
+### V 0.5.3 toolchain, `os.exec` everywhere, docs as site entries
+
+- Stock V moves 0.5.2 (`7647ce1`) to 0.5.3 (`c53fad0`; V3 is the default
+  compiler, the fallback and `-new-compiler` are gone). Two master-only
+  constructs broke the release build and now read release-first: `main.v`
+  uses `$d('blip_version', '0.1.0')` instead of `$if` on an undefined flag
+  (0.5.2 rejects it; the G4 fixture builds with
+  `-d blip_version=0.2.0-fixture`), and `tools/genprims.vsh` plus
+  `vlib/blip/lsp/mod.v` go through `x.json2` on 0.5.2 / top-level `json2`
+  on 0.5.3. `V_VERSION` moves together in `ci.yml`, `release.yml`,
+  `pages.yml`, `clib.yml`, all three Dockerfiles, and both install scripts;
+  `V_MACOS_V3_NO_FALLBACK` is dropped everywhere (no fallback left to
+  refuse). Gate: `genprims --check` plus the full battery green on the
+  release compiler, with `blip version` reporting `0.1.0` by default.
+- `os.execute`/`os.system` (deprecated in 0.5.3) are gone from every test
+  and tool: plain spawns use `os.exec` with argument arrays (no shell
+  quoting; the `vlib^|@vlib` cmd-escape and the spaceless-paths guard go
+  away with it), redirections become `os.exec` plus `os.write_file`, and
+  the two stdin cases (REPL golden, LSP serve) go through `os.Process`
+  pipes. `.bat` shims still run through `cmd /c` with fixed arguments.
+  Gate: `hostile`, `emit_js`, `repl_golden`, `unit`, `pkg_cli`, and
+  `project` (31 checks, G4 fixture included) green on 0.5.3.
+- Every file in `docs/` is a site entry: `site/build.blip` renders ten
+  `docs/<slug>.html` pages straight from `docs/`, the docs hub lists them
+  by category (Design, Guides, Internals, History), and the markdown
+  renderer learned tables, ordered lists, and blockquotes to carry them
+  (each with self-test asserts in `programs/markdown.blip`). Gate:
+  `programs_run` (markdown ok), `repl_golden` (api freshness), `unit`
+  (432 checks), `veb_server` (20/20 routes).
+
 ### `match*` fixed without breaking anything (roadmap §10 item 5 done)
 
 - Two faults, both with failing-before proof. (a) Pattern side:
