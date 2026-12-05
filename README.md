@@ -16,28 +16,29 @@ each solved separately and no single language has combined:
 - **Opaque types** — encapsulation by export metadata, with no class system, no
   interfaces, and no multiple inheritance (from Gleam).
 
-Execution is a CEK-style machine with an explicit heap stack, which gives proper
-tail calls today. Fibers are designed for — the heap stack makes them possible
-without a representation change — but are not yet implemented; `yield` exists
-as an identity hook.
+Execution is a CEK-style machine with an explicit heap stack: real tail calls,
+cheap fibers (`spawn`/`resume`/`yield` with step budgets), and errors as values.
 
-There is no static type system in v1. Type information exists as optional, erased
-annotations plus runtime contracts, and both are opt-in per program.
+v2 uses one spelling per idea: `def`, `fn`, `car`/`cdr`, `begin`, literal
+`match`, `.blip` files. Removed spellings come back with a pasted alias recipe
+or `blip migrate`, never with a compat flag in core. Type information is
+optional and erased: annotations plus runtime contracts, opt-in per program.
 
 ## Status
 
-The machine runs real programs with real tail calls: the reader parses all
-seven example programs, and the machine evaluates closures, arithmetic,
-branching, `loop`, `dotimes`, `letrec`, `cond`, `case`, `match`/`match*`,
-macros, structs and modules.
+The machine runs real programs: the reader parses all eight example programs,
+and the machine evaluates closures, arithmetic, branching, `loop`, `dotimes`,
+`letrec`, `cond`, `match`/`match*`, macros (including bare-call auto-expansion),
+structs and modules.
 
 Working on top of that: a REPL with golden tests, errors as values with
 source-context frames, real programs in `programs/` (brainfuck, json,
-config, csv, lint, markdown, pratt), a JavaScript backend (`blip build`,
-`blip emit-js`), a veb bridge that serves the website from blip handlers,
-machine-generated prims (`tools/genprims.vsh`), a C embedding library
-(`clib/blip.h`, guide in `docs/c-lib.md`), and editor support
-(`blip lsp` plus a [VS Code extension](https://marketplace.visualstudio.com/items?itemName=blip-lang.vscode-blip&ssr=false#review-details)
+config, csv, lint, markdown, peg, pratt), a JavaScript backend (`blip build`,
+`blip emit-js`) with machine-vs-node parity, a veb bridge that serves the
+website from blip handlers, machine-generated prims (`tools/genprims.vsh`), a C
+embedding library (`clib/blip.h`, guide in `docs/c-lib.md`), packaging
+(DEB, MSI, RPM, Snap, AppImage, Flatpak), a package system (`blip pkg`,
+`blip toolchain`), and editor support (`blip lsp` plus a [VS Code extension](https://marketplace.visualstudio.com/items?itemName=blip-lang.vscode-blip&ssr=false#review-details)
 and setup guides for [Kate](editors/kate/README.md), [Vim/Neovim](editors/vim/README.md),
 [Helix](editors/helix/README.md), [Zed](editors/zed/README.md) (plus a [Zed extension](editors/zed-ext)),
 and [Emacs](editors/emacs/README.md)).
@@ -47,23 +48,25 @@ Recent changes are recorded in
 | | |
 |---|---|
 | `docs/000-blip-design.md` | the design document: motivation, language, architecture, trade-offs, comparisons |
-| `docs/010-roadmap.md` | embedding, the REPL, the example programs to write, and the veb final phase |
+| `docs/010-roadmap.md` | the v1 plan (archive): embedding, the REPL, the example programs, the veb final phase |
+| `docs/011-v2-roadmap.md` | the v2 record: breaking batch, reference tracks, tooling, stdlib, packaging |
+| `docs/012-macro-auto-expansion.md` | bare macro calls expand at evaluation time |
 | `vlib/blip/` | the implementation: value representation, reader, printer, machine, primitives |
-| `examples/` | the seven programs that define the syntax; all parse |
+| `examples/` | the eight programs that define the syntax; all run |
 | `tests/tail_calls.v` | tail calls, including mutual recursion, stay flat |
 | `tests/non_tail.v` | non-tail sibling calls, the case the environment bug hid in |
 | `tests/loop_forms.v` | `loop`, `dotimes` and `letrec` |
 | `tests/binding_forms.v` | `let`, `let*`, `letrec`, rest parameters, shadowing, no leaking |
 | `tests/embedding.v` | the machine as a value: independent machines, limits, surviving bad programs |
 | `tests/repl_golden.v` | the REPL in-process plus a stdin-to-stdout golden fixture |
-| `tests/examples_run.v` | all seven examples run to their markers |
-| `tests/programs_run.v` | all seven programs run to their markers |
+| `tests/examples_run.v` | all eight examples run to their markers |
+| `tests/programs_run.v` | all eight programs run to their markers |
 | `tests/emit_js.v` | the JS backend: examples emit and run identically under node |
 | `tests/lsp.v` | diagnostics over stdio agree with `blip run` |
 | `tests/hostile.v` | hostile input becomes values, never panics |
 | `tests/unit.v` | direct library calls, one per `pub fn` (includes the install-pin check) |
 | `tests/api_coverage.v` | every public function is engaged by a test or program |
-| `tests/fibers.v` | `yield` round-trips a value through the machine |
+| `tests/fibers.v` | fibers: spawn, resume, yield, budgets, refusals |
 | `tests/veb_bridge.v` | a blip handler closure registers and dispatches |
 | `tests/embed_api.v` | the embed facade + machine extension surface, end to end |
 | `tests/provenance.v` | runtime values carry source spans; `source-location` exposes them |
@@ -71,16 +74,9 @@ Recent changes are recorded in
 | `tests/multi_use.v` | `use` loads into the one running machine: definitions cross the boundary |
 | `tests/value_to_datum.v` | `value_to_datum`: values convert back to AST nodes (the macro path's inverse direction) |
 | `tests/macros_gate.v` | the embedded-machine macro path: pure shapes convert end-to-end, complex shapes refuse by error |
-
-`let*`, rest parameters and callable keywords now work, and `tests/binding_forms.v`
-covers them. The three were long misdiagnosed as one problem — "`[...]` is a vector
-literal in a value position and a binding group in a form position" — and were
-actually two unrelated parser bugs: `let*` started its recursion at binding 1 and
-so silently dropped the first binding, and `.` was parsed as an ordinary parameter
-named `.`. `[...]` is resolved by position, not by a reader flag: in the second
-slot of `let`/`let*`/`letrec` it is a binding group, and everywhere else it is a
-vector literal. Both `[a 1]` and `(a 1)` are accepted as a binding, because the
-examples and the documentation disagree about which to write and the examples win.
+| `tests/contracts.v` | contracts and erased annotations, plus `match*` arity and exhaustiveness |
+| `tests/pkg_cli.v` | packages: resolution, verified installs, workspaces |
+| `tests/project.v` | project lifecycle: new/init, tools, toolchain versions |
 
 ### Verified
 
@@ -89,7 +85,6 @@ ok   self tail call 250k => 250000   (steps=7000020, kont=0)
 ok   mutual tail call 2e4 => pong   (steps=400020,  kont=0)
 ok   tail in cond 1e5 => 100000     (steps=2900021,  kont=0)
 ok   non-tail fib => 6765           (steps=503488,   kont=0)
-ok   loop => 7                      (steps=185,      kont=0)
 ```
 
 A stack depth of `0` at the end of a quarter-million tail calls is the whole point: the
@@ -180,28 +175,20 @@ Findings 1 and 2 are worth reporting upstream to the V project.
 
 ## Roadmap
 
-| # | Deliverable |
+v2 is the current line, recorded in `docs/011-v2-roadmap.md`:
+
+| Track | Contents |
 |---|---|
-| M0 | skeleton, `Value` representation, benchmarks — **done** |
-| M1 | reader: lexer and S-expression parser, spans, collected diagnostics — **done** |
-| M2 | values, printer, `equal?`, `hash` — **mostly done** |
-| M3 | CEK machine — gate: 250k self tail calls, 20k mutual, 100k `cond`, flat `kont` — **tail-call gate passed** (`tests/tail_calls.v`; 1M was lowered: Boehm trace cost dominates past 250k) |
-| M4 | special forms, core forms, 100+ primitives — **done** |
-| M5 | macros: `defmacro`, `gensym`, quasiquote, `macex1`/`macex` — **done** |
-| M6 | modules: `require`/`provide`, `only-in`, `prefix-in` — **done** (`for-syntax` deferred) |
-| M7 | standard library written in blip — **done, growing** (`lib/std.blip`) |
-| M8 | ergonomics: `match`, `match*`, `use`, pipes, labelled args, `Result`, opaque types — **done** (gate program: `programs/json.blip`, macro-free) |
-| M9 | tooling: REPL, span-carrying errors, formatter — **done** (`assert` as doc-tests is not implemented) |
-| M10 | contracts and optional erased annotations — **done** (`define/contract` + `->/c` checked at call time, `(x Type)` annotations erased, `blip check` reports mismatches; gate: `tests/contracts.v`) |
+| A | breaking batch: behavior fixes plus the one-spelling removals, with macro auto-expansion |
+| B | reference tracks: embedded V+JS, error pipelines, deterministic tooling, fibers, PEGs, tower, modules |
+| C | tooling: check, fmt, doc, lsp, build |
+| D | stdlib in ordinary blip: result, seq, string, table, fs/time/json/csv, test |
+| E | embedder surface: public API line, manifest features, modular core |
+| F | packaging: DEB, MSI, RPM, Snap, AppImage, Flatpak |
+| G | packages and tools: resolution, verified installs, workspaces, lifecycle |
+| H | performance: bench harness first, fast paths, bytecode only on numbers, JS as JIT |
 
-The embedding plan, the REPL design, the example programs worth writing, and the
-veb-backed final phase are in `docs/010-roadmap.md`. The ordering there differs
-from this table in one respect: **errors become values before macros do.** A
-panic inside an embedded interpreter unwinds through the host and kills it, so
-that has to be true before anything can call blip from V, and certainly before
-Lua.
-
-Section 7 of that document is the upkeep checklist: syncing against a new V,
+Section 7 of `docs/010-roadmap.md` is the upkeep checklist: syncing against a new V,
 re-running the representation probes, and keeping the known-broken list honest.
 The compiler sync is the one that matters most, because a new V release can
 change vlib signatures the generated prims bind (see `tools/genprims.vsh`
@@ -220,7 +207,7 @@ project relies on.
 person can depend on. `release.yml` verifies on the tag — nine suites
 (`tail_calls`, `non_tail`, `loop_forms`, `binding_forms`, `embedding`,
 `repl_golden`, `examples_run`, `programs_run`, `genprims`) plus `reader_probe`
-and `genprims --check`; the full twenty-one-suite battery runs in `ci.yml` —
+and `genprims --check`; the full twenty-four-suite battery runs in `ci.yml` —
 and builds the binaries and the
 generated site. A
 manual run of that workflow builds and verifies but does not publish, so a dry
@@ -229,9 +216,9 @@ run cannot create a release by accident.
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md). The short version: branch off `dev`, use
-`-cc gcc`, keep all twenty-one suites at zero `FAIL` lines, and never hand-edit the
-website — it is generated by `site/build.blip` from `site/content/*.md`
-through `site/layout.html`.
+`-cc gcc`, keep all twenty-four suites at zero `FAIL` lines, and never hand-edit the
+website — it is generated by `site/build.blip` from `site/content/*.md` and
+`docs/*.md` through `site/layout.html`.
 
 ## The website
 
