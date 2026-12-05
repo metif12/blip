@@ -552,56 +552,6 @@ fn (mut m Machine) cond_from(items []blip.NodeId) blip.NodeId {
 	return m.node_of('if', [clause[0], m.make_begin(clause[1..]), rest])
 }
 
-// case => cond with `=` against the subject.
-// stability: internal
-pub fn (mut m Machine) transform_case(kids []blip.NodeId) blip.NodeId {
-	subject := kids[1]
-	mut items := []blip.NodeId{}
-	mut ci := 2
-	for ci < kids.len {
-		clause := m.arena.kids(kids[ci])
-		if clause.len == 0 {
-			ci++
-			continue
-		}
-		head := m.arena.node(clause[0])
-		if head.tag == .sym && head.value == 'else' {
-			mut body := m.nil_node()
-			if clause.len > 1 {
-				body = m.make_begin(clause[1..])
-			}
-			items << m.list_of([m.sym_node('else'), body])
-			// `else` ends the search: nothing after it can be reached, and keeping
-			// it would make any later clause dead. So break, not continue.
-			break
-		}
-		// A clause is [tests-list body...]: clause[0] holds the values to
-		// compare against, and everything after it is the body. Reading the
-		// body as another test value evaluated `(1 2)` as a call.
-		tests := m.arena.kids(clause[0])
-		if tests.len == 0 {
-			ci++
-			continue
-		}
-		mut body := m.nil_node()
-		if clause.len > 1 {
-			body = m.make_begin(clause[1..])
-		}
-		mut combined := m.call_node(m.sym_node('='), [subject, tests[0]])
-		mut j := 1
-		for j < tests.len {
-			combined = m.node_of('or', [combined, m.call_node(m.sym_node('='), [
-				subject,
-				tests[j],
-			])])
-			j++
-		}
-		items << m.list_of([combined, body])
-		ci++
-	}
-	return m.cond_from(items)
-}
-
 // loop is a named let: (loop name init body...) has the same shape as
 // (let ([name init]) body...), and transform_let_at already builds the lambda
 // application. Binding the name in the new frame is what makes the body able to

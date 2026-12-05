@@ -8,28 +8,29 @@
 # ships another cannot claim to be the same language. `-cc gcc` everywhere,
 # matching the README.
 #
-# The compiler comes from the official release archive, not a source build:
-# building V means bootstrapping it, and the bootstrap needs its own C
-# toolchain plus a contemporary vc snapshot -- a second pin hiding inside the
-# first. The archive is the release the V team published, byte for byte.
-# (Alpine is musl while the archive targets glibc, so gcompat is installed
-# for the loader shims. If a future V stops running under it, the fallback
-# is building the 0.5.3 tag from source on this image.)
+# The compiler comes from the official release tag, built from source on
+# this image: the 0.5.3 linux archive cannot run here (its binary needs
+# GLIBC_2.34 pthread symbols that musl+gcompat does not provide), so the
+# archive is fetched on glibc images only. Building V means bootstrapping
+# it, and the bootstrap needs its own C toolchain plus a contemporary vc
+# snapshot -- a second pin hiding inside the first. `make` fetches vc and
+# compiles a musl-native v, which is also the compiler that then builds
+# blip below.
 
 FROM alpine:3.21
 
-# build-base is gcc, make and the rest of the C toolchain. curl and unzip are
-# what fetching the stock compiler needs; gcompat shims the glibc loader.
-RUN apk add --no-cache build-base curl unzip gc-dev gcompat
+# build-base is gcc, make and the rest of the C toolchain. git fetches the
+# V sources at the pinned tag (plus the vc bootstrap `make` pulls in).
+# gc-dev is what the Boehm-linked build needs headers for.
+RUN apk add --no-cache build-base git gc-dev
 
-# The compiler this project targets: the official 0.5.3 release.
+# The compiler this project targets: the official 0.5.3 release, built here.
 ARG V_VERSION=0.5.3
 
 WORKDIR /opt
-RUN curl -sSL -o v.zip "https://github.com/vlang/v/releases/download/${V_VERSION}/v_linux.zip" \
-    && unzip -q v.zip \
-    && rm v.zip \
-    && ./v/v -version
+RUN git clone --depth 1 --branch ${V_VERSION} https://github.com/vlang/v \
+    && cd v && make \
+    && ./v -version
 
 ENV PATH=/opt/v:$PATH
 
