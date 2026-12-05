@@ -32,6 +32,7 @@ fn (mut m Machine) eval_import(kids []blip.NodeId) ! {
 }
 
 // where labels the current source for an error message.
+// stability: internal
 pub fn (m &Machine) where() string {
 	if m.source == '' {
 		return 'blip'
@@ -68,6 +69,7 @@ fn (m &Machine) decorate_error(msg string) string {
 
 // render_node prints a form back to source, for an error message that has to name
 // a pattern or a message string.
+// stability: internal
 pub fn (m &Machine) render_node(n blip.NodeId) string {
 	if n == blip.no_node {
 		return ''
@@ -116,7 +118,7 @@ fn (mut m Machine) eval_require(kids []blip.NodeId) ! {
 // require_paths returns the file paths in one `require` clause.
 //
 // A clause is a string, or a form whose head is a filter and whose arguments
-// include the path: `(only-in "x.vl" a b)`, `(prefix-in p: "x.vl")`. Recursing
+// include the path: `(only-in "x.blip" a b)`, `(prefix-in p: "x.blip")`. Recursing
 // into the form and collecting every string is enough for those, and it
 // deliberately does NOT try to understand the filters -- see eval_require's
 // comment. It RETURNS the list rather than appending to one the caller passed,
@@ -153,6 +155,7 @@ fn (m &Machine) require_paths(n blip.NodeId) []string {
 // It is compiled into a `match` over a temporary, because destructuring is what
 // the pattern matcher already knows how to do and writing a second binder for
 // lists, tables and structs would be three implementations to keep in step.
+// stability: internal
 pub fn (m &Machine) resolve_path(path string) string {
 	if path.starts_with('/') || m.source == '' {
 		return path
@@ -178,10 +181,11 @@ pub fn (m &Machine) resolve_path(path string) string {
 }
 
 // clean_path lexically resolves `.` and `..` segments, so a require that
-// climbs out of its own directory ("../programs/markdown.lip" from
-// "site/build.lip") lands where the author meant. Lexical on purpose: no
+// climbs out of its own directory ("../programs/markdown.blip" from
+// "site/build.blip") lands where the author meant. Lexical on purpose: no
 // filesystem access, no symlink resolution, and `/` and `\` both work on
 // either platform.
+// stability: internal
 pub fn clean_path(path string) string {
 	is_abs := path.starts_with('/') || (path.len >= 2 && path[1] == `:`)
 	mut parts := []string{}
@@ -213,7 +217,7 @@ pub fn clean_path(path string) string {
 // loaded remembers which paths have already been evaluated in this machine, so a
 // file required twice runs once.
 //
-// Without it, `(require "lib/text.vl")` after `(require (only-in "lib/text.vl"
+// Without it, `(require "lib/text.blip")` after `(require (only-in "lib/text.blip"
 // ...))` re-evaluates the file and every definition in it is replaced by a
 // freshly made one -- which quietly discards any `set!` a caller had made.
 fn (m &Machine) already_loaded(path string) bool {

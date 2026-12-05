@@ -6,24 +6,145 @@
 // could terminate the string silently. Keeping it as real JavaScript means the
 // file can be read as what it is.
 
+// blip_write writes text VERBATIM: no newline added. console.log always ends
+// the line, so it cannot spell `print`/`display`. In node this is stdout;
+// outside node (the playground) logging with a newline is the fallback.
+function blip_write(s) {
+  if (typeof process !== "undefined" && process.stdout && process.stdout.write) {
+    process.stdout.write(s);
+    return;
+  }
+  console.log(s);
+}
+
+// The loaded-module registry (modules as data, roadmap B5). The emitter
+// notes each inlined require with `note_module_loaded`, in load order, so
+// `module_paths` answers what the machine's registry answers. A copy is
+// returned: the registry is engine state, not a value to destructure.
+let blip_module_paths = [];
+
+// Exact rational helpers. A blip rational is a tagged [n, d] pair, always
+// normalized (positive denominator, reduced), mirroring blip.rational on
+// the machine. Integers widen to [n, 1]; floats contaminate to float math,
+// exactly like the prims' any_float fast path.
+function rat_gcd(a, b) {
+  a = Math.abs(a); b = Math.abs(b);
+  while (b) { const t = a % b; a = b; b = t; }
+  return a || 1;
+}
+function rat_norm(n, d) {
+  const g = rat_gcd(n, d);
+  let nn = n / g, dd = d / g;
+  if (dd < 0) { nn = -nn; dd = -dd; }
+  return { blip_rat: [nn, dd] };
+}
+function blip_rat2(x) {
+  if (x && x.blip_rat) return x.blip_rat;
+  if (typeof x === "number" && Number.isInteger(x)) return [x, 1];
+  return null;
+}
+// blip_exact asks whether exact rational math applies: at least one side
+// must BE a rational. Plain integers stay on the fast path -- widening
+// them here would print `(+ 1 2)` as `3/1` instead of `3`.
+function blip_exact(x, y) {
+  return !!(x && x.blip_rat) || !!(y && y.blip_rat);
+}
+function blip_fnum(x) {
+  return typeof x === "number" && !Number.isInteger(x);
+}
+function blip_fval(x) {
+  if (x && x.blip_rat) return x.blip_rat[0] / x.blip_rat[1];
+  return x;
+}
+function blip_add2(x, y) {
+  if (blip_fnum(x) || blip_fnum(y)) return blip_fval(x) + blip_fval(y);
+  if (!blip_exact(x, y)) return x + y;
+  const rx = blip_rat2(x), ry = blip_rat2(y);
+  return rat_norm(rx[0] * ry[1] + ry[0] * rx[1], rx[1] * ry[1]);
+}
+function blip_neg(x) {
+  if (blip_fnum(x)) return -x;
+  if (x && x.blip_rat) return rat_norm(-x.blip_rat[0], x.blip_rat[1]);
+  return -x;
+}
+function blip_sub2(x, y) {
+  if (blip_fnum(x) || blip_fnum(y)) return blip_fval(x) - blip_fval(y);
+  if (!blip_exact(x, y)) return x - y;
+  const rx = blip_rat2(x), ry = blip_rat2(y);
+  return rat_norm(rx[0] * ry[1] - ry[0] * rx[1], rx[1] * ry[1]);
+}
+function blip_mul2(x, y) {
+  if (blip_fnum(x) || blip_fnum(y)) return blip_fval(x) * blip_fval(y);
+  if (!blip_exact(x, y)) return x * y;
+  const rx = blip_rat2(x), ry = blip_rat2(y);
+  return rat_norm(rx[0] * ry[0], rx[1] * ry[1]);
+}
+function blip_div2(a, b) {
+  if (blip_fnum(a) || blip_fnum(b)) {
+    if (blip_fval(b) === 0) throw new Error("division by zero");
+    return blip_fval(a) / blip_fval(b);
+  }
+  if (!blip_exact(a, b)) return a / b;
+  const ra = blip_rat2(a), rb = blip_rat2(b);
+  if (!ra || !rb) throw new Error("cannot divide " + blip_show(a) + " by " + blip_show(b));
+  if (rb[0] === 0) throw new Error("division by zero");
+  return rat_norm(ra[0] * rb[1], ra[1] * rb[0]);
+}
+// blip_cmp orders numbers the way the prims' compare does: floats compare
+// by value, rationals (and integers) exactly by cross-multiplication.
+// Anything else falls back to `<`, which is what the old operators did.
+function blip_cmp(a, b) {
+  if (blip_fnum(a) || blip_fnum(b)) {
+    const x = blip_fval(a), y = blip_fval(b);
+    return x < y ? -1 : x > y ? 1 : 0;
+  }
+  const ra = blip_rat2(a), rb = blip_rat2(b);
+  if (ra || rb) {
+    if (!ra || !rb) return a < b ? -1 : a > b ? 1 : 0;
+    const l = ra[0] * rb[1], r = rb[0] * ra[1];
+    return l < r ? -1 : l > r ? 1 : 0;
+  }
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
 const blip = {
-  add: (...a) => a.reduce((x, y) => x + y, 0),
-  sub: (...a) => a.length === 1 ? -a[0] : a.reduce((x, y) => x - y),
-  mul: (...a) => a.reduce((x, y) => x * y, 1),
-  div: (a, b) => a / b,
-  lt: (a, b) => a < b,
-  gt: (a, b) => a > b,
-  lte: (a, b) => a <= b,
-  gte: (a, b) => a >= b,
+  add: (...a) => a.reduce(blip_add2, 0),
+  sub: (...a) => a.length === 1 ? blip_neg(a[0]) : a.reduce(blip_sub2),
+  mul: (...a) => a.reduce(blip_mul2, 1),
+  div: (a, b) => blip_div2(a, b),
+  lt: (a, b) => blip_cmp(a, b) < 0,
+  gt: (a, b) => blip_cmp(a, b) > 0,
+  lte: (a, b) => blip_cmp(a, b) <= 0,
+  gte: (a, b) => blip_cmp(a, b) >= 0,
+  min: (...a) => a.reduce((x, y) => blip_cmp(x, y) <= 0 ? x : y),
+  max: (...a) => a.reduce((x, y) => blip_cmp(x, y) >= 0 ? x : y),
   eq: (...a) => {
     for (let i = 1; i < a.length; i++) if (!blip_equal(a[i - 1], a[i])) return false;
     return true;
   },
-  // `print` joins its arguments with SPACES onto ONE line. Printing each on its
-  // own line looked equivalent until a program printed two, which is how
-  // `(print "parsed:" r1 "=" r2)` became four lines here and one there.
+  // `print` writes VERBATIM with no trailing newline; `println` is the old
+  // `print` (same joining, then the line ends); `display` is bare (strings
+  // without quotes) plus no newline, the Scheme spelling. Printing each arg
+  // on its own line looked equivalent until a program printed two, which is
+  // how `(print "parsed:" r1 "=" r2)` became four lines here and one there.
+  // Verbatim writes go through stdout directly: console.log always ends the
+  // line, so it cannot spell `print`. Outside node (the playground) there is
+  // no stdout, and logging with a newline is the honest fallback.
   print: (...a) => {
+    blip_write(a.map(blip_show).join(" "));
+    return null;
+  },
+  println: (...a) => {
     console.log(a.map(blip_show).join(" "));
+    return null;
+  },
+  display: (...a) => {
+    blip_write(a.map((v) => typeof v === "string" ? v : blip_show(v)).join(" "));
+    return null;
+  },
+  module_paths: () => blip_module_paths.slice(),
+  note_module_loaded: (p) => {
+    if (!blip_module_paths.includes(p)) blip_module_paths.push(p);
     return null;
   },
   echo: (x) => { console.log(blip_show(x)); return x; },
@@ -91,6 +212,14 @@ const blip = {
   string_split: (s, sep) => s.split(sep),
   string_trim: (s) => s.trim(),
   string_index_of: (hay, needle) => hay.indexOf(needle),
+  // `string-slice` clamps like the prim (negative to 0, past-the-end to
+  // the length, end below start to start): JS slice already clamps the
+  // same way once the order is fixed, so mirror the prim exactly.
+  string_slice: (s, start, end) => {
+    const lo = Math.max(0, Math.min(start, s.length));
+    const hi = Math.max(lo, Math.min(end, s.length));
+    return s.slice(lo, hi);
+  },
   // `vector-append` answers a new VECTOR (`blip.vector(out)`), so it rewraps;
   // `append` answers a list and does not. That asymmetry is the prims', not an
   // invention here.
@@ -118,6 +247,18 @@ const blip = {
     if (!Array.isArray(items)) return coll;
     return rewrap(coll, items.slice(0, Math.max(0, n)));
   },
+  // `drop` answers everything after the first n items, preserving the
+  // container. The machine has always had it (prim_drop); the backend did
+  // not, so a program using it emitted a call nothing defined.
+  drop: (coll, n) => {
+    const items = unvec(coll);
+    if (!Array.isArray(items)) return coll;
+    return rewrap(coll, items.slice(Math.max(0, n)));
+  },
+  // `now` is unix seconds as an integer. `Date.now` answers milliseconds;
+  // flooring is what makes it the machine's number outside the single
+  // second the two calls happen to straddle.
+  now: () => Math.floor(Date.now() / 1000),
   // A list is a bare array: the printer writes `(1 2 3)`, which is the list
   // spelling, and vectors carry the tag that separates them.
   list: (...items) => items,
@@ -156,13 +297,14 @@ const blip = {
     }
     return rest.length > 0 ? rest[0] : null;
   },
-  // Keys print SORTED, which is what blip's printer does: `{:name "ada" :b 2}`
-  // reads `{:b 2 :name "ada"}`. That is not incidental -- a table literal in
-  // source order would make emitted output disagree with `blip run` for any
-  // table whose keys are not already alphabetical, and most are not.
+  // Keys print in INSERTION order, which is what blip's printer does:
+  // `{:host "x" :port 80}` reads `{:host "x" :port 80}`. That is not
+  // incidental -- a table printed in any other order would make emitted
+  // output disagree with `blip run` for any table whose keys are not
+  // already alphabetical, and most are not.
   table_keys: (t) => {
     const m = unvec(t);
-    return m && m.blip_table ? Object.keys(m.blip_table).sort().map((k) => blip.kw(k)) : [];
+    return m && m.blip_table ? Object.keys(m.blip_table).map((k) => blip.kw(k)) : [];
   },
   // Higher-order forms. Each drives its callback through `tramp`, because a
   // user function emitted by this backend returns a thunk when its body ends in
@@ -212,17 +354,14 @@ const blip = {
   sort: (coll) => {
     const items = unvec(coll);
     return Array.isArray(items)
-      ? rewrap(coll, items.slice().sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)))
+      ? rewrap(coll, items.slice().sort((a, b) => blip_cmp(a, b)))
       : coll;
   },
   sort_by: (f, coll) => {
     const items = unvec(coll);
     if (!Array.isArray(items)) return coll;
     const keys = items.map((x) => tramp(f(x)));
-    const order = items.map((_, i) => i).sort((a, b) => {
-      const ka = keys[a], kb = keys[b];
-      return ka < kb ? -1 : ka > kb ? 1 : 0;
-    });
+    const order = items.map((_, i) => i).sort((a, b) => blip_cmp(keys[a], keys[b]));
     return rewrap(coll, order.map((i) => items[i]));
   },
   // The type predicates. Each answers the tag check its prim does
@@ -238,15 +377,16 @@ const blip = {
   table_q: (x) => !!(x && (x.blip_table || x.blip_buffer)),
   float_q: (x) => typeof x === "number" && !Number.isInteger(x),
   integer_q: (x) => typeof x === "number" && Number.isInteger(x),
+  rational_q: (x) => !!(x && x.blip_rat),
   keyword_q: (x) => !!(x && x.blip_kw !== undefined),
   list_q: (x) => Array.isArray(x),
-  negative_q: (x) => typeof x === "number" && x < 0,
+  negative_q: (x) => (typeof x === "number" || !!(x && x.blip_rat)) && blip_cmp(x, 0) < 0,
   number_q: (x) => typeof x === "number" || !!(x && x.blip_rat),
-  positive_q: (x) => typeof x === "number" && x > 0,
+  positive_q: (x) => (typeof x === "number" || !!(x && x.blip_rat)) && blip_cmp(x, 0) > 0,
   string_q: (x) => typeof x === "string",
   symbol_q: (x) => !!(x && x.blip_sym !== undefined),
   vector_q: (x) => !!(x && (x.blip_vec || x.blip_arr)),
-  zero_q: (x) => x === 0,
+  zero_q: (x) => (typeof x === "number" || !!(x && x.blip_rat)) && blip_cmp(x, 0) === 0,
   eq_q: (a, b) => blip_equal(a, b),
   // `has-key?` tests membership without reading: a present key holding nil
   // still counts (prim_has_key checks `has`, not `get`), which a `get`-based
@@ -284,7 +424,7 @@ const blip = {
   // here: "42", not "42.0". The integer spelling is exact.
   number_string: (n) => typeof n === "string" ? n : String(n),
   // `even?` and `odd?` are primitives in blip (prims/mod.v). They are not the
-  // `letrec` bindings in examples/01_basics.lip -- those shadow them locally,
+  // `letrec` bindings in examples/01_basics.blip -- those shadow them locally,
   // and the top-level `(filter even? ...)` uses the primitive. An emitter with
   // no binding for them emits a call to a name nobody defined.
   // ---- Result -------------------------------------------------------------
@@ -423,6 +563,13 @@ const blip = {
     return a % b;
   },
   sqrt: (x) => {
+    if (x && x.blip_rat) {
+      const n = x.blip_rat[0], d = x.blip_rat[1];
+      if (n < 0) throw new Error("sqrt of a negative number");
+      const rn = Math.floor(Math.sqrt(n)), rd = Math.floor(Math.sqrt(d));
+      if (rn * rn === n && rd * rd === d) return rat_norm(rn, rd);
+      return Math.sqrt(n / d);
+    }
     if (x < 0) throw new Error("sqrt of a negative number");
     return Math.sqrt(x);
   },
@@ -435,6 +582,22 @@ const blip = {
   vector: (...items) => blip.vec(...items),
   string_not_blank_q: (s) => String(s).trim() !== "",
   string_blank_q: (s) => String(s).trim() === "",
+  // `string-join` concatenates a sequence with a separator, defaulting to no
+  // separator -- the machine's `sep` starts empty and stays empty for one
+  // argument. Non-string items are the caller's bug in blip (need_str
+  // refuses); here they stringify, the same looseness `string` already has.
+  string_join: (coll, sep) => {
+    const items = unvec(coll);
+    if (!Array.isArray(items)) return coll;
+    return items.join(sep === undefined ? "" : sep);
+  },
+  // `string-repeat` repeats verbatim. A negative count is the caller's bug
+  // on both engines; the guard here keeps it from throwing inside node.
+  string_repeat: (s, n) => (n <= 0 ? "" : String(s).repeat(n)),
+  // Affix tests are plain `startsWith`/`endsWith`. The machine errors on
+  // non-strings (need_str); here they coerce, the runtime's usual looseness.
+  string_start_with_q: (s, prefix) => String(s).startsWith(String(prefix)),
+  string_ends_with_q: (s, suffix) => String(s).endsWith(String(suffix)),
   // frequencies answers a LIST of `(value count)` pairs in FIRST-SEEN order, not
   // sorted, and each pair carries the ORIGINAL value -- not one rebuilt from its
   // printed form, which is how the quote characters got INTO the data.
@@ -475,10 +638,15 @@ function rewrap(orig, items) {
 // a string WITH its quotes, the way the blip printer does -- printing one without
 // them would make emitted output disagree with `blip run`.
 // keyof normalises a lookup key. A keyword datum and its bare name are the same
-// key -- `blip get :a` and `blip get "a"` find the same entry -- so every table
-// operation runs its key through this instead of trusting the caller's spelling.
+// key -- `blip get :a` and `blip get "a"` find the same entry -- and so is a
+// QUOTED SYMBOL: the machine's need_str accepts string/symbol/keyword
+// uniformly, so `(put {} 'a 1)` lands on "a". Without the sym unwrap a
+// symbol key stringified to "[object Object]", collapsing every symbol key
+// into one entry (found via a test registry keyed by quoted names).
 function keyof(k) {
-  return k && k.blip_kw !== undefined ? k.blip_kw : k;
+  if (k && k.blip_kw !== undefined) return k.blip_kw;
+  if (k && k.blip_sym !== undefined) return k.blip_sym;
+  return k;
 }
 
 // pat_match matches a COMPILED pattern -- a tree of tagged arrays built by the
@@ -732,14 +900,14 @@ function blip_show(x) {
   if (x && x.blip_kw !== undefined) return ":" + x.blip_kw;
   // A vector prints `[...]`, the way the blip printer writes one.
   if (x && x.blip_vec) return "[" + x.blip_vec.map(blip_show).join(" ") + "]";
-  // A table prints `{:k v}` and a buffer `@{:k v}`, both with SORTED keys, which
-  // is the blip printer's own ordering: `{:name "ada" :b 1815}` reads
+  // A table prints `{:k v}` and a buffer `@{:k v}`, both in INSERTION order,
+  // which is the blip printer's own ordering: `{:b 1815 :name "ada"}` reads
   // `{:b 1815 :name "ada"}`. Measured against `blip run`, not assumed.
   // A keyword prints `:k`, bare like a symbol. Storing it as a string would
   // quote it, so tables and buffers keep keys as plain names and mark them
   // here with `blip.kw`, whose printer is the `:` prefix.
   if (x && x.blip_buffer) {
-    const keys = Object.keys(x.blip_buffer).sort();
+    const keys = Object.keys(x.blip_buffer);
     if (keys.length == 0) return "@{}";
     const kv = [];
     for (const k of keys) {
@@ -749,7 +917,7 @@ function blip_show(x) {
     return "@{" + kv.map(blip_show).join(" ") + "}";
   }
   if (x && x.blip_table) {
-    const keys = Object.keys(x.blip_table).sort();
+    const keys = Object.keys(x.blip_table);
     if (keys.length == 0) return "{}";
     const kv = [];
     for (const k of keys) {
@@ -796,9 +964,36 @@ function blip_equal(a, b) {
     if (!ak || ak !== bk) return false;
     return ak === "kw" ? a.blip_kw === b.blip_kw : a.blip_sym === b.blip_sym;
   }
+  // Rationals compare by normalized parts, like the machine's value_eq:
+  // normalization makes equal values share their representation, so no
+  // cross-multiplication is needed. A rational never equals a number,
+  // even a numerically equal one -- that distinction is the tower.
+  const ar = a && a.blip_rat ? a.blip_rat : null;
+  const br = b && b.blip_rat ? b.blip_rat : null;
+  if (ar || br) {
+    if (!ar || !br) return false;
+    return ar[0] === br[0] && ar[1] === br[1];
+  }
+  // Tables compare by CONTENT, not order or identity: the machine's value_eq
+  // walks the maps, so `{:b 1 :a 2}` equals `{:a 2 :b 1}` on both engines.
+  // A table and a buffer are different tags, hence never equal -- same as
+  // the machine's tag check.
+  const am = a && (a.blip_table || a.blip_buffer) ? (a.blip_table || a.blip_buffer) : null;
+  const bm = b && (b.blip_table || b.blip_buffer) ? (b.blip_table || b.blip_buffer) : null;
+  if (am || bm) {
+    if (!am || !bm) return false;
+    if (!!a.blip_table !== !!b.blip_table) return false;
+    const ka = Object.keys(am);
+    const kb = Object.keys(bm);
+    if (ka.length !== kb.length) return false;
+    for (const k of ka) {
+      if (!(k in bm)) return false;
+      if (!blip_equal(am[k], bm[k])) return false;
+    }
+    return true;
+  }
   const ua = unvec(a);
-  const ub = unvec(b);
-  if (Array.isArray(ua) && Array.isArray(ub)) {
+  const ub = unvec(b);  if (Array.isArray(ua) && Array.isArray(ub)) {
     if (ua.length !== ub.length) return false;
     for (let i = 0; i < ua.length; i++) if (!blip_equal(ua[i], ub[i])) return false;
     return true;

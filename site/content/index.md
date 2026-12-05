@@ -1,10 +1,18 @@
 # blip
 
-A Lisp dialect implemented in V: a CEK-style machine with an explicit heap stack, real tail calls, and errors as values.
+A small Lisp dialect in V. Real tail calls, atomic multi-match, flat error pipelines — embedded in V, compiled to JavaScript.
+
+<div class="hero-badge"><span class="dot"></span>v2 · one spelling per idea · errors as values</div>
+
+<div class="hero-actions"><a href="/getting-started.html">Get started</a><a href="/tour.html">Take the tour</a><a href="/playground.html">Try it live</a></div>
+
+<div class="stat-row"><div class="stat"><strong>250k</strong><span>deep tail calls, stack stays at zero</span></div><div class="stat"><strong>match*</strong><span>atomic multi-subject matching</span></div><div class="stat"><strong>Result</strong><span>flat pipelines with use + let assert</span></div><div class="stat"><strong>JS</strong><span>node-parity compiled output</span></div></div>
+
+## A REPL that respects you
 
 ```
 $ blip
-blip:1> (define (fib n)
+blip:1> (def (fib n)
 .......   (if (< n 2) n (+ (fib (- n 1)) (fib (- n 2)))))
 blip:1> (fib 20)
 6765
@@ -12,26 +20,46 @@ blip:1> (count-down 1000000 0)
 1000000
 ```
 
-A million-deep tail call returns, because a tail call is a loop iteration, not a stack push.
+A million-deep countdown returns instead of crashing. A tail call is a loop iteration, not a stack push.
 
 ## Three ideas, one language
 
-**`match*`** destructures several values at once, atomically — no nesting one match inside another. **`use`** threads fallible calls flat instead of staircasing callbacks or early returns. **Opaque types** hide constructors behind smart constructors, with no class system and no interfaces.
+<div class="grid-3"><div class="card"><h3>match*, atomically</h3><p>Several values, one clause list. Every pattern must match or the clause is skipped — no nesting.</p></div><div class="card"><h3>use, kept flat</h3><p>Fallible calls chain at one indentation. An error skips the body and becomes the value.</p></div><div class="card"><h3>Opaque types</h3><p>Smart constructors return Results. Invariants hold with no classes and no interfaces.</p></div></div>
 
 ```
 (match* (list 1 2)
   [(a b) (+ a b)])    ;=> 3
 ```
 
-One clause per combination, no nesting. Take the [tour](tour.html) for the full language, or skip to [getting started](getting-started.html).
+Take the [tour](tour.html) for the whole language, or skim [blip in Y minutes](y-min.html) for the five-minute version.
 
 ## Errors are values
 
-A failure is an `(err ...)` value the program matches on, not an exception that unwinds past it. Functions that can fail for an expected reason return `(ok v)` or `(err 'why)`; functions that fail for an impossible reason call `raise`. [Read more](tour.html) about choosing between them.
+```
+(ok 42)                    ;=> (ok 42)
+(err 'not-found)           ;=> (err not-found)
 
-## Install
+(use (parse-in "key: value")
+  (println "parsed:" r1 "=" r2))
+```
 
-Stock V 0.5.2 plus one script, on macOS and Linux:
+If the caller should handle it, return a `Result`. If it is impossible, `raise`. Half a design serves neither.
+
+## Embed it, ship it
+
+<div class="grid-2"><div class="card"><h3>V, C, and the web</h3><p>Drive the machine from V with no global state, link clib from C, or serve veb handlers from blip closures.</p></div><div class="card"><h3>Checked before it runs</h3><p>blip check reports arity, type, and exhaustiveness mismatches without evaluating anything.</p></div></div>
+
+```
+import blip.embed
+
+mut e := embed.new(h)
+v := e.eval('(+ 1 2)')!
+println(embed.show(v))            // => 3
+```
+
+See [embedding](embedding.html), the [CLI reference](cli.html), and [benchmarks](benchmarks.html).
+
+## Install in a minute
 
 ```
 curl -fsSL https://metif12.github.io/blip/install.sh | bash
@@ -43,18 +71,6 @@ Windows (PowerShell):
 irm https://metif12.github.io/blip/install.ps1 | iex
 ```
 
-Or [build from source](getting-started.html) with the release V compiler. Docker images for three toolchains live in `docker/`.
+Or [build from source](getting-started.html) with the release V compiler. Every example on this site runs in CI — a sample that does not run does not ship.
 
-## Beyond the REPL
-
-- **`blip test`** checks the `;=>` expectations in a file, so examples double as tests.
-- **`blip build`** compiles a program to a self-contained JavaScript module.
-- **`blip check`** reports contract and type mismatches without running anything.
-- **Embeddable**: drive the machine from V, serve `veb` handlers from blip closures, or link `clib/blip.h` from C.
-- **Tooling**: `fmt`, `vet`, `doc`, `lsp`, `new`, `pkg`, and editor extensions for VS Code, Kate, Vim, Helix, Zed, and Emacs.
-
-See the [CLI reference](cli.html) and [embedding guide](embedding.html).
-
----
-
-Early and honest about what does not work yet: full fiber suspension and the WASM backend are still open. [Status](status.html) tracks every milestone and its gate.
+<div class="callout"><p><strong>Beyond the REPL.</strong> blip test checks ;=> expectations, blip build emits a self-contained JS module, and blip fmt, vet, doc, lsp, new, and pkg cover the rest of the workflow.</p></div>

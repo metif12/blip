@@ -1,0 +1,63 @@
+;; programs/json.blip -- JSON parse + emit in blip.
+;;
+;; The parser and emitter live in lib/std.blip (json-parse, json-emit and
+;; friends); what stays here is the self tests that prove them -- the file
+;; that proved the code is the file that still runs it.
+;;
+;; Values: objects become tables with string keys, arrays become vectors,
+;; strings/numbers/booleans map to themselves, null is nil.
+
+;; --- self tests ---
+
+(assert (ok? (json-parse "null")) "null parses")
+(assert (nil? (ok-value (json-parse "null"))) "null is nil")
+(assert (= (ok-value (json-parse "true")) #t) "true parses")
+(assert (= (ok-value (json-parse "false")) #f) "false parses")
+(assert (= (ok-value (json-parse "42")) 42) "int parses")
+(assert (= (ok-value (json-parse "-3.5")) -3.5) "float parses")
+(assert (= (ok-value (json-parse "1e3")) 1000.0) "exponent parses")
+(assert (= (ok-value (json-parse "\"hi\"")) "hi") "string parses")
+(assert (= (ok-value (json-parse "\"a\\nb\"")) "a\nb") "newline escape")
+(assert (= (ok-value (json-parse "\"\\u0041\"")) "A") "unicode escape")
+(assert (= (ok-value (json-parse "\"\\b\\f\"")) (string-append (code->string 8) (code->string 12))) "short escapes")
+
+(let arr (ok-value (json-parse "[1, \"two\", [3], {\"k\": true}, null]"))
+  (assert (= (length arr) 5) "array length")
+  (assert (= (get arr 0) 1) "array int")
+  (assert (= (get arr 1) "two") "array string")
+  (assert (= (get (get arr 2) 0) 3) "nested array")
+  (assert (= (get (get arr 3) "k") #t) "nested object")
+  (assert (nil? (get arr 4)) "array null"))
+
+(let o (ok-value (json-parse "{\"a\": 1, \"b\": [1, 2]}"))
+  (assert (= (get o "a") 1) "object int")
+  (assert (= (get (get o "b") 1) 2) "object array"))
+
+(assert (err? (json-parse "")) "empty is an error")
+(assert (err? (json-parse "{")) "unclosed object")
+(assert (err? (json-parse "[1,")) "unclosed array")
+(assert (err? (json-parse "{\"a\"}")) "missing colon")
+(assert (err? (json-parse "{\"a\":1,}")) "trailing comma in object")
+(assert (err? (json-parse "[1,]")) "trailing comma in array")
+(assert (err? (json-parse "[1 2]")) "missing comma")
+(assert (err? (json-parse "01")) "leading zero")
+(assert (err? (json-parse "1.")) "bare decimal point")
+(assert (err? (json-parse "\"\\x\"")) "bad escape")
+(assert (err? (json-parse "\"abc")) "unterminated string")
+(assert (err? (json-parse "nul")) "bad literal")
+(assert (err? (json-parse "1 2")) "trailing garbage")
+(assert (err? (json-parse "{1: 2}")) "non-string key")
+
+(assert (= (json-emit nil) "null") "emit null")
+(assert (= (json-emit #t) "true") "emit true")
+(assert (= (json-emit 42) "42") "emit int")
+(assert (= (json-emit "a\"b\\c") "\"a\\\"b\\\\c\"") "emit escapes")
+(assert (= (json-emit (ok-value (json-parse "{\"a\":1}"))) "{\"a\":1}") "emit object")
+(assert (= (json-emit (ok-value (json-parse "[1,[2]]"))) "[1,[2]]") "emit array")
+
+(let rt (ok-value (json-parse (json-emit (ok-value (json-parse "{\"a\":[1,true,null],\"b\":{}}")))))
+  (assert (= (get (get rt "a") 1) #t) "round trip array bool")
+  (assert (nil? (get (get rt "a") 2)) "round trip array null")
+  (assert (= (length (table-keys (get rt "b"))) 0) "round trip empty object"))
+
+(println "json ok")

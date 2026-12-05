@@ -18,7 +18,7 @@ module machine
 //
 // Derived forms (`let`, `when`, `cond`, `loop`, ...) are implemented as
 // TRANSFORMATIONS to the core forms, not as extra continuation types. That
-// keeps the core small -- quote, if, define, set!, lambda, begin, and
+// keeps the core small -- quote, if, def, set!, fn, begin, and
 // application -- and means every derived form inherits tail-call behaviour for
 // free rather than needing it re-implemented per form.
 //
@@ -31,6 +31,7 @@ $if !wasm32 {
 import strconv
 import blip
 import blip.host
+import blip.manifest
 import blip.prims
 import blip.printer
 import blip.reader
@@ -84,14 +85,27 @@ pub mut:
 	src_text string
 	// loaded is the set of module paths this machine has already evaluated.
 	loaded []string
-	// warnings collects deprecation notices (loading a `.vl` file) without
-	// failing the program. A deprecation that breaks programs is a removal,
-	// and a warning nobody can read -- e.g. one printed to a captured host --
-	// is silence, so they accumulate here for the caller to report.
-	warnings []string
+	// applied_manifest is the blip.mod last handed to apply_manifest, kept
+	// so E2b `blip check` can name the manifest line that disabled a
+	// capability. Empty until the embedder or CLI applies one.
+	applied_manifest manifest.Manifest
+	// check_strict is the `#:strict` mode of the exhaustiveness question:
+	// `blip check --strict` (and only it) turns the not-exhaustive warning
+	// into an error. A mode flag on the machine, set by the caller like
+	// `applied_manifest`, so the twenty-odd check_form recursions do not
+	// each carry one more parameter.
+	check_strict bool
 	// macros names the procedures defmacro created, so macex can tell a macro from
 	// a function without guessing from its shape.
 	macros []string
+	// expanding_macros is the stack of macro names currently being expanded
+	// (A3). A name already on the stack means the macro expands to itself
+	// (directly or indirectly); fail fast instead of spinning.
+	expanding_macros []string
+	// swallow_errors controls whether call_value turns a drive error into nil.
+	// Defaults to true (existing embedder-friendly behaviour); macro expansion
+	// sets it false so a failing macro reports instead of silently nil-ing.
+	swallow_errors bool = true
 	// How a failed run reports itself: `step_err` carries the message, and a
 	// finished run leaves its value in `drv_val`.
 	step_err string
@@ -99,22 +113,71 @@ pub mut:
 	// Single-entry env lookup cache: tight loops re-read the same name in the
 	// same frame, and each lookup walks parent pointers with a map probe per
 	// frame. The entry is valid only when cache_ok and the arena version
-	// matches; define/set bump the version, so a stale hit is impossible.
+	// matches; def/set bump the version, so a stale hit is impossible.
 	cache_env  blip.EnvId = blip.no_env
 	cache_name string
 	cache_val  blip.Value
 	cache_gen  u64
 	cache_ok   bool
+	// ---- fibers (roadmap B4) -------------------------------------------
+	//
+	// A fiber is saved CEK control state: the continuation stack plus the
+	// registers around it. The stack is a plain heap array, so suspending
+	// is a struct copy and resuming is the reverse -- no representation
+	// work, which is why fibers are cheap here and threads are not.
+	fibers map[int]Fiber
+	// fiber_seq hands out fiber ids. Ids are never reused: a stale id
+	// fails loudly (`no such fiber`) instead of addressing a stranger.
+	fiber_seq int
+	// current_fiber is the fiber whose control state is loaded, or -1 for
+	// the top level. `yield` outside a fiber is a passthrough.
+	current_fiber int = -1
+	// suspended/suspend_val/suspend_why is the yield protocol: `yield`
+	// inside a fiber records its value and reason, and the drive loop
+	// exits at the top of its next iteration with drv_val set.
+	suspended   bool
+	suspend_val blip.Value
+	suspend_why string
+	// fiber_deadline is an absolute step count for a budgeted resume, or
+	// -1 for none. Checked only between V-stack boundaries (see vdepth):
+	// a budget that fired mid-callback would abandon the callback's
+	// V frame, so it waits for open code instead.
+	fiber_deadline int = -1
+	// vdepth counts V-stack machine re-entries (call_value, macro
+	// expansion, generated evaluation). Yielding across one would
+	// abandon its V frame on resume, so `yield` refuses loudly there
+	// instead of corrupting -- straight-line code and plain function
+	// calls (goto, no V frame) suspend fine.
+	vdepth int
+}
+
+// Fiber is one suspended computation: the thunk that started it plus the
+// control state saved at its last suspension, or its answer.
+struct Fiber {
+pub mut:
+	thunk  blip.Value
+	kstack []blip.Kont
+	ctl    Ctl
+	form   blip.NodeId
+	env    blip.EnvId
+	val    blip.Value
+	val2   blip.Value
+	// status: ready | suspended | paused | done | failed.
+	status string
+	result blip.Value
+	errmsg string
 }
 
 // new_machine builds a machine over an arena the caller already owns. The suites
 // use it because they read their own source.
+// stability: stable
 pub fn new_machine(a &reader.Arena) &Machine {
 	return new_machine_with(a, &host.ConsoleHost{})
 }
 
 // new_machine_with is new_machine plus a host. Everything else about the machine
 // is the same; only where print goes and where `load` reads from differ.
+// stability: stable
 pub fn new_machine_with(a &reader.Arena, h host.Host) &Machine {
 	// The reference fields (arena, globals, env, host) must be initialised inside
 	// an unsafe block.
@@ -132,8 +195,8 @@ pub fn new_machine_with(a &reader.Arena, h host.Host) &Machine {
 		}
 	}
 	// The global environment must be a real frame, not `no_env`: `no_env` is the
-	// null env, and a `define` into it dereferences nil. Getting this wrong
-	// crashes on the first `(define ...)` with no diagnostic.
+	// null env, and a `def` into it dereferences nil. Getting this wrong
+	// crashes on the first `(def ...)` with no diagnostic.
 	m.globals = m.envs.new_env(blip.no_env)
 	m.env = m.globals
 	return m
@@ -145,6 +208,7 @@ pub fn new_machine_with(a &reader.Arena, h host.Host) &Machine {
 // The arena is a heap reference rather than a field the caller passes in, because
 // a second source read APPENDS to it: every NodeId already stored in a closure or
 // a continuation frame has to stay valid, so there can only ever be one.
+// stability: stable
 pub fn new_standalone(h host.Host) &Machine {
 	a := &reader.Arena{
 		nodes:    []reader.Datum{}
@@ -170,9 +234,15 @@ fn (mut m Machine) reset() {
 	m.env = m.globals
 	m.form = blip.no_node
 	m.val = blip.nil_value()
+	// A fresh evaluation is never a resumed suspension: without this, a
+	// stale flag would exit the drive loop before stepping.
+	m.suspended = false
+	m.suspend_val = blip.nil_value()
+	m.suspend_why = ''
 }
 
 // run evaluates top-level forms in order and returns the last value.
+// stability: stable
 pub fn (mut m Machine) run(forms []blip.NodeId) !blip.Value {
 	mut last := blip.nil_value()
 	// An index loop, not `for f in forms`: the element type is a type alias from
@@ -195,6 +265,7 @@ pub fn (mut m Machine) run(forms []blip.NodeId) !blip.Value {
 // appended to the machine's own arena rather than read into a fresh one: a
 // closure defined by the first run_str holds a NodeId, and a second arena would
 // renumber it.
+// stability: stable
 pub fn (mut m Machine) run_str(src string) !blip.Value {
 	m.src_text = src
 	res := m.arena.read_source(src, m.where())
@@ -204,6 +275,7 @@ pub fn (mut m Machine) run_str(src string) !blip.Value {
 // run_forms evaluates forms already read into this machine's arena. It reports
 // read diagnostics as an error rather than printing them, because a caller that
 // embeds a machine has no one to print to.
+// stability: internal
 pub fn (mut m Machine) run_checked(res reader.Forms) !blip.Value {
 	if res.diags.len > 0 {
 		d := res.diags[0]
@@ -225,12 +297,14 @@ pub fn (mut m Machine) run_checked(res reader.Forms) !blip.Value {
 // It deliberately does not create a machine of its own. A `load` that started a
 // fresh machine would run the file perfectly and then throw away every definition
 // in it, which is the specific failure the roadmap calls out.
+//
+// v2 loads `.blip` files only (roadmap A2). A `.lip` or `.vl` path is
+// refused with a migration line instead of a warning: rename to `.blip`
+// and run `blip migrate` on the file.
+// stability: stable
 pub fn (mut m Machine) load(path string) !blip.Value {
-	// `.vl` is deprecated: `.blip` is the canonical source extension and
-	// `.vl` support will be removed in a future release (see CHANGELOG).
-	// The file still loads -- a deprecation that breaks programs is a removal.
-	if path.ends_with('.vl') {
-		m.warnings << 'blip: ${path}: .vl is deprecated and will be removed; rename to .blip'
+	if path.ends_with('.lip') || path.ends_with('.vl') {
+		return error('blip: ${path}: v2 loads .blip files only; rename to .blip and run `blip migrate` on it')
 	}
 	src := m.host.host_load(path)!
 	prev := m.source
@@ -262,7 +336,7 @@ $if wasm32 {
 			return none
 		}
 		base := 'blip_modules'
-		direct := os.join_path(os.join_path(base, name), 'blip.lip')
+		direct := os.join_path(os.join_path(base, name), 'blip.blip')
 		if os.exists(direct) {
 			return direct
 		}
@@ -278,7 +352,7 @@ $if wasm32 {
 			if !os.is_dir(candidate) {
 				continue
 			}
-			entry := os.join_path(candidate, 'blip.lip')
+			entry := os.join_path(candidate, 'blip.blip')
 			if os.exists(entry) {
 				return entry
 			}
@@ -292,6 +366,7 @@ $if wasm32 {
 // The same machine, not a fresh one: definitions cannot cross into a second
 // machine, so importing into a separate one would leave every name in the
 // package unbound at the call site.
+// stability: stable
 pub fn (mut m Machine) eval_one(f blip.NodeId) !blip.Value {
 	m.reset()
 	m.form = f
@@ -303,6 +378,7 @@ pub fn (mut m Machine) eval_one(f blip.NodeId) !blip.Value {
 // evaluating each in turn and returning the last value. Unlike run_str it does
 // not stop at the first failure: the REPL needs to keep going, and so does a
 // file that prints a warning and carries on.
+// stability: internal
 pub fn (mut m Machine) eval_string_lenient(src string) !blip.Value {
 	res := m.arena.read_source(src, m.where())
 	mut last := blip.nil_value()
@@ -327,6 +403,10 @@ fn (mut m Machine) eval_generated(src string) !blip.Value {
 		m.arena.nodes[i].col = origin.col
 	}
 	defer { m.form = form }
+	// A V-stack boundary: `yield` across it would abandon this frame on
+	// resume, and a budget must wait for open code for the same reason.
+	m.vdepth++
+	defer { m.vdepth-- }
 	return m.run_checked(res)
 }
 
@@ -355,10 +435,28 @@ fn (mut m Machine) drive() !blip.Value {
 fn (mut m Machine) drive_steps() bool {
 	m.step_err = ''
 	for {
+		// A fiber suspension exits here, before stepping: `yield`
+		// records the value and the loop hands it back as the answer.
+		// `resume` reads the flag to tell suspension from completion.
+		if m.suspended {
+			m.drv_val = m.suspend_val
+			return true
+		}
 		m.steps++
 		if m.steps > m.max_steps {
 			m.step_err = 'step limit exceeded: the program did not terminate'
 			return false
+		}
+		// A budgeted resume pauses between V-stack boundaries (see
+		// vdepth): firing mid-callback would abandon the callback's
+		// frame, so the deadline waits for open code.
+		if m.current_fiber >= 0 && m.fiber_deadline >= 0 && m.vdepth == 0
+			&& m.steps >= m.fiber_deadline {
+			m.suspend_val = blip.nil_value()
+			m.suspend_why = 'paused'
+			m.suspended = true
+			m.drv_val = blip.nil_value()
+			return true
 		}
 		if m.kstack.len > m.max_kont {
 			m.step_err = 'continuation too deep: non-tail recursion is too deep'
@@ -518,6 +616,35 @@ fn (mut m Machine) step_eval() ! {
 				return
 			}
 			head := m.arena.node(view[0])
+			// A3: a bare call to a macro expands at evaluation time, instead of
+			// evaluating its arguments and applying the macro body as a function.
+			if head.tag == .sym && head.value in m.macros {
+				if head.value in m.expanding_macros {
+					return error('macro expands to itself: ${head.value}')
+				}
+				m.expanding_macros << head.value
+				prev_swallow := m.swallow_errors
+				m.swallow_errors = false
+				expanded := m.macex(id) or {
+					m.swallow_errors = prev_swallow
+					// pop expanding stack
+					m.expanding_macros = m.expanding_macros[..m.expanding_macros.len - 1]
+					return err
+				}
+				m.swallow_errors = prev_swallow
+				m.expanding_macros = m.expanding_macros[..m.expanding_macros.len - 1]
+				txt := printer.write(expanded)
+				f := m.arena.read_forms(txt)
+				if f.diags.len > 0 {
+					return error('macro expansion did not re-parse: ${f.diags[0].msg}')
+				}
+				if f.forms.len != 1 {
+					return error('macro expansion yielded ${f.forms.len} forms')
+				}
+				m.form = f.forms[0]
+				m.steps++
+				return
+			}
 			mut is_app := true
 			if head.tag == .sym {
 				if special_form(head.value) || head.value.contains('.') {
@@ -605,8 +732,8 @@ fn (mut m Machine) eval_symbol(name string) ! {
 // machine_builtin is the list of names call_primitive handles itself rather than
 // through the prims table, because each one needs the machine: `apply` re-enters
 // it, `error` and `raise` abort, `format` and `gensym` read machine state, the
-// sequence functions call a user's closure, and `print`/`display` write to the
-// host.
+// sequence functions call a user's closure, and `print`/`println`/`display`
+// write to the host.
 //
 // They have to be listed in eval_symbol as well as handled here. They were not,
 // and `(error "boom")` therefore failed as "unbound identifier: error" before it
@@ -616,8 +743,8 @@ fn machine_builtin(name string) bool {
 	// Match is O(1) dispatch and allocates nothing, unlike `name in [...]`,
 	// which built a fresh array on every call. This runs on every symbol lookup.
 	match name {
-		'apply', 'error', 'raise', 'format', 'gensym', 'print', 'display', 'echo', 'veb-route',
-		'yield', 'read-line', 'map', 'filter', 'reject', 'keep', 'fold', 'reduce', 'for-each',
+		'apply', 'error', 'raise', 'format', 'gensym', 'print', 'println', 'display', 'echo', 'veb-route',
+		'yield', 'spawn', 'resume', 'fiber-status', 'fiber-done?', 'module-paths', 'read-line', 'map', 'filter', 'reject', 'keep', 'fold', 'reduce', 'for-each',
 		'vector-map', 'any?', 'every?', 'sort-by', 'ok', 'err', 'ok?', 'err?', 'ok-value',
 		'err-value', 'map-result', 'unwrap-or', 'try-result', 'lazy-unwrap', 'lazy-map-result',
 		'flatten-result', 'all-results' {
@@ -629,8 +756,10 @@ fn machine_builtin(name string) bool {
 	}
 }
 
-// show_value renders one argument. `quoted` distinguishes `print` from `display`:
-// `print` shows strings with their quotes and `display` does not.
+// show_value renders one argument. `quoted` distinguishes `print`/`println`
+// from `display`: the first two show strings with their quotes and `display`
+// shows them bare. The newline policy lives one level up: `println` ends the
+// line, `print` and `display` are verbatim.
 fn show_value(a blip.Value, quoted bool) string {
 	if a.tag == .string && !quoted {
 		return a.as_string() or { panic('unreachable: show_value matched .string') }
@@ -791,6 +920,7 @@ fn (mut m Machine) sort_by(args []blip.Value) ! {
 // wrong here: the caller is in the middle of call_primitive and would be
 // overwritten. So this saves the control state, applies, drives to completion,
 // and puts the state back. That is why eval_one had to save and restore too.
+// stability: internal
 pub fn (mut m Machine) call_value(f blip.Value, args []blip.Value) !blip.Value {
 	saved_k := m.kstack
 	saved_ctl := m.ctl
@@ -800,14 +930,174 @@ pub fn (mut m Machine) call_value(f blip.Value, args []blip.Value) !blip.Value {
 	m.kstack = []blip.Kont{}
 	m.ctl = .eval_form
 	m.env = m.globals
-	m.apply_values(f, args)!
-	out := m.drive() or { blip.nil_value() }
+	m.vdepth++
+	m.apply_values(f, args) or {
+		m.vdepth--
+		return err
+	}
+	out := m.drive() or {
+		// A nested failure inside a fiber belongs to the fiber: swallowing
+		// it here (the embedder's convenience outside fibers) would hide
+		// the loud yield-across-boundary refusal as a silent nil and let
+		// the fiber run on corrupted. Propagate; `resume` marks it failed.
+		if m.current_fiber >= 0 {
+			m.vdepth--
+			return err
+		}
+		if !m.swallow_errors {
+			m.vdepth--
+			return err
+		}
+		blip.nil_value()
+	}
+	m.vdepth--
 	m.kstack = saved_k
 	m.ctl = saved_ctl
 	m.form = saved_form
 	m.env = saved_env
 	m.val = saved_val
 	return out
+}
+
+// fiber_resume runs a fiber until it yields, pauses on its budget, finishes,
+// or fails. The protocol is save/swap/drive/harvest: the outer control
+// state is parked in locals, the fiber's is loaded, a nested drive runs it,
+// and afterwards the fiber's state is written back and the outer restored.
+// A nested drive is sound here because suspension can only happen with a
+// clean V stack: `yield` refuses across V-stack boundaries (see vdepth),
+// and the budget waits for open code the same way.
+fn (mut m Machine) fiber_resume(name string, args []blip.Value) ! {
+	if args.len < 1 || args.len > 2 {
+		return error('resume expects a fiber id and an optional step budget, got ${args.len} argument(s)')
+	}
+	id := args[0].as_int() or {
+		return error('resume expects a fiber id, got ${printer.write(args[0])}')
+	}
+	mut fb := m.fibers[int(id)] or { return error('no such fiber: ${id}') }
+	if fb.status == 'done' {
+		return error('fiber ${id} is done')
+	}
+	if fb.status == 'failed' {
+		return error('fiber ${id} failed: ${fb.errmsg}')
+	}
+	if int(id) == m.current_fiber {
+		return error('a fiber cannot resume itself')
+	}
+	budget := if args.len == 2 {
+		args[1].as_int() or {
+			return error('resume expects a step budget, got ${printer.write(args[1])}')
+		}
+	} else {
+		i64(-1)
+	}
+	if budget < -1 {
+		return error('resume budget must be non-negative, got ${budget}')
+	}
+	// Park the outer control state. The fiber owns the machine until the
+	// nested drive returns; the cache goes with the env, so it is dropped.
+	saved_k := m.kstack
+	saved_ctl := m.ctl
+	saved_form := m.form
+	saved_env := m.env
+	saved_val := m.val
+	saved_val2 := m.val2
+	saved_cur := m.current_fiber
+	saved_deadline := m.fiber_deadline
+	m.cache_ok = false
+	if fb.status == 'ready' {
+		m.kstack = []blip.Kont{}
+		m.ctl = .eval_form
+		m.env = m.globals
+		m.form = blip.no_node
+		m.val = blip.nil_value()
+		m.val2 = blip.nil_value()
+		m.apply_values(fb.thunk, []blip.Value{}) or {
+			fb.status = 'failed'
+			fb.errmsg = err.msg()
+			m.fibers[int(id)] = fb
+			m.kstack = saved_k
+			m.ctl = saved_ctl
+			m.form = saved_form
+			m.env = saved_env
+			m.val = saved_val
+			m.val2 = saved_val2
+			m.current_fiber = saved_cur
+			m.fiber_deadline = saved_deadline
+			m.cache_ok = false
+			return error('fiber ${id} failed to start: ${err.msg()}')
+		}
+	} else {
+		m.kstack = fb.kstack
+		m.ctl = fb.ctl
+		m.form = fb.form
+		m.env = fb.env
+		m.val = fb.val
+		m.val2 = fb.val2
+	}
+	m.current_fiber = int(id)
+	m.suspended = false
+	m.suspend_val = blip.nil_value()
+	m.suspend_why = ''
+	m.fiber_deadline = if budget >= 0 { m.steps + int(budget) } else { -1 }
+	res := m.drive() or {
+		msg := err.msg()
+		mut gone := m.fibers[int(id)] or { Fiber{status: 'failed'} }
+		gone.status = 'failed'
+		gone.errmsg = msg
+		m.fibers[int(id)] = gone
+		m.kstack = saved_k
+		m.ctl = saved_ctl
+		m.form = saved_form
+		m.env = saved_env
+		m.val = saved_val
+		m.val2 = saved_val2
+		m.current_fiber = saved_cur
+		m.fiber_deadline = saved_deadline
+		m.suspended = false
+		m.cache_ok = false
+		return error('fiber ${id} failed: ${msg}')
+	}
+	if m.suspended {
+		// Yield or budget pause: harvest the loaded control state back
+		// into the fiber, then park it and hand the value to the outer.
+		mut held := m.fibers[int(id)] or { Fiber{} }
+		held.kstack = m.kstack
+		held.ctl = m.ctl
+		held.form = m.form
+		held.env = m.env
+		held.val = m.val
+		held.val2 = m.val2
+		held.status = if m.suspend_why == 'paused' { 'paused' } else { 'suspended' }
+		held.result = m.suspend_val
+		m.fibers[int(id)] = held
+		m.kstack = saved_k
+		m.ctl = saved_ctl
+		m.form = saved_form
+		m.env = saved_env
+		m.val = m.suspend_val
+		m.val2 = saved_val2
+		m.current_fiber = saved_cur
+		m.fiber_deadline = saved_deadline
+		m.suspended = false
+		m.cache_ok = false
+		m.ret()
+		return
+	}
+	mut fin := m.fibers[int(id)] or { Fiber{} }
+	fin.status = 'done'
+	fin.result = res
+	m.fibers[int(id)] = fin
+	m.kstack = saved_k
+	m.ctl = saved_ctl
+	m.form = saved_form
+	m.env = saved_env
+	m.val = res
+	m.val2 = saved_val2
+	m.current_fiber = saved_cur
+	m.fiber_deadline = saved_deadline
+	m.cache_ok = false
+	m.ret()
+	return
 }
 
 // -------------------------------------------------------------- Result
@@ -981,6 +1271,7 @@ fn (mut m Machine) eval_field_access(what string) ! {
 	return error('unbound identifier: ${base_name} (in field access ${what})')
 }
 
+// stability: internal
 pub fn (m &Machine) field_of(v blip.Value, field string) !blip.Value {
 	if v.tag == .struct_ {
 		s := v.as_struct() or { return error(err.msg()) }
@@ -1088,15 +1379,19 @@ fn (mut m Machine) step_return() !bool {
 		}
 		.define_k {
 			m.form = k.expr
-			// Restore the scope the `define` was WRITTEN in. Without this,
-			// `(define g (make-thunk))` binds `g` inside the thunk's frame --
+			// Restore the scope the `def` was WRITTEN in. Without this,
+			// `(def g (make-thunk))` binds `g` inside the thunk's frame --
 			// which is gone by the time anyone looks for it. It reported as
 			// "unbound identifier: g" and was invisible to every tail-call test,
-			// because a global define at top level has m.env == m.globals and
+			// because a global def at top level has m.env == m.globals and
 			// the frame the value came back in happens to be the wrong one only
 			// when the value was produced by a call.
 			m.env = k.env
+			is_macro := m.is_macro_closure(m.val)
 			m.envs.define(m.env, k.name, m.val)
+			if k.name in m.macros && !is_macro {
+				m.remove_macro(k.name)
+			}
 			m.val = blip.symbol(k.name)
 			m.ret()
 		}
@@ -1593,17 +1888,33 @@ fn format_args(args []blip.Value) string {
 }
 
 fn (mut m Machine) call_primitive(name string, args []blip.Value) ! {
-	// Fast path for plain-table prims (+, -, car, ...): two map probes
+	// Fast path for plain-table prims (+, -, car, ...): one map probe
 	// instead of the ~30-arm builtin match below. The name sets are disjoint
 	// (verified: no prims-table key is a machine builtin), so a table hit
 	// takes exactly the path the tail lookup would take; ctx entries keep
 	// override priority by falling through to the logic below.
-	if name !in m.ctx_prims && name in m.prims {
-		f := m.prims[name]
+	//
+	// Two probes total on a hit (ctx miss + prims hit), one probe on a
+	// ctx-shadowed name, instead of three (`!in` + `in` + index). The
+	// slow path re-probes for the miss/error cases, which are cold.
+	if name in m.ctx_prims {
+		// Shadowed: fall through so the ctx entry wins below.
+	} else if f := m.prims[name] {
 		res := f(args) or { return error('${name}: ${err.msg()}') }
 		m.val = res
 		m.ret()
 		return
+	}
+	// Capabilities gate machine builtins too (roadmap E2, fibers switch):
+	// unregister_prim only removes table entries, and builtins never had
+	// one. A disabled capability reports the same clean `unbound
+	// identifier` a removed prim would. This sits AFTER the fast path so
+	// an embedder re-registration (manifest < code) still wins: a name
+	// the embedder put back in the table never reaches here.
+	if feat := prim_capability(name) {
+		if !m.applied_manifest.feature(feat) {
+			return error('unbound identifier: ${name}')
+		}
 	}
 	// Builtins that need to call back into the interpreter are handled here
 	// rather than through the plain-function table.
@@ -1703,26 +2014,36 @@ fn (mut m Machine) call_primitive(name string, args []blip.Value) ! {
 			m.ret()
 			return
 		}
-		'print', 'display' {
-			// These two are machine builtins rather than table entries because
-			// they have to reach `host` and `out`, which the prims table cannot
-			// see: PrimFn deliberately takes only its arguments, so that prims
-			// and the machine do not become mutually dependent.
+		'print', 'println', 'display' {
+			// `print` and `display` are VERBATIM: they write with no trailing
+			// newline (roadmap A1.2, v2). `println` is the old `print` -- the
+			// same joining, then the line ends. They are machine builtins
+			// rather than table entries because they have to reach `host`
+			// and `out`, which the prims table cannot see: PrimFn
+			// deliberately takes only its arguments, so that prims and the
+			// machine do not become mutually dependent.
 			//
 			// The line goes to the host AND to `out`. `out` is what a host
 			// inspects afterwards; the host call is what makes a terminal show
-			// anything at all.
+			// anything at all. `print`/`display` use `host_write` (verbatim);
+			// `println` uses `host_print` (one line). `m.out` collects one
+			// fragment per call either way -- the newline is the host's
+			// business -- and `blip test` joins the fragments before comparing.
 			mut text := ''
 			mut i := 0
 			for i < args.len {
 				if i > 0 {
 					text += ' '
 				}
-				text += show_value(args[i], name == 'print')
+				text += show_value(args[i], name != 'display')
 				i++
 			}
 			m.out << text
-			m.host.host_print(text)
+			if name == 'println' {
+				m.host.host_print(text)
+			} else {
+				m.host.host_write(text)
+			}
 			m.val = blip.nil_value()
 			m.ret()
 			return
@@ -1765,12 +2086,84 @@ fn (mut m Machine) call_primitive(name string, args []blip.Value) ! {
 			return
 		}
 		'yield' {
-			// Green-continuation hook: passes its value through.
+			// Green-continuation hook: passes its value through. Inside a
+			// fiber it suspends instead: the value is recorded, the drive
+			// loop exits at its next top, and `resume` harvests the
+			// control state there. Yielding across a V-stack boundary
+			// (a map callback, macro expansion) would abandon that
+			// boundary's V frame on resume, so it is refused loudly.
 			if args.len == 0 {
 				m.val = blip.nil_value()
 			} else {
 				m.val = args[0]
 			}
+			if m.current_fiber >= 0 {
+				if m.vdepth > 0 {
+					return error('yield cannot cross a host boundary (map callback, macro expansion, generated code)')
+				}
+				m.suspend_val = m.val
+				m.suspend_why = 'yield'
+				m.suspended = true
+			}
+			m.ret()
+			return
+		}
+		'spawn' {
+			// A fiber is a thunk plus saved control state. Ids are never
+			// reused: `resume` on a stale id fails instead of addressing
+			// a stranger.
+			if args.len != 1 {
+				return error('spawn expects a thunk, got ${args.len} argument(s)')
+			}
+			if args[0].tag != .closure && args[0].tag != .primitive {
+				return error('spawn expects a function, got ${printer.write(args[0])}')
+			}
+			id := m.fiber_seq
+			m.fiber_seq++
+			m.fibers[id] = Fiber{
+				thunk:  args[0]
+				status: 'ready'
+			}
+			m.val = blip.integer(i64(id))
+			m.ret()
+			return
+		}
+		'resume' {
+			return m.fiber_resume(name, args)
+		}
+		'fiber-status' {
+			if args.len != 1 {
+				return error('fiber-status expects a fiber id, got ${args.len} argument(s)')
+			}
+			id := args[0].as_int() or { return error('fiber-status expects a fiber id, got ${printer.write(args[0])}') }
+			fb := m.fibers[int(id)] or { return error('no such fiber: ${id}') }
+			m.val = blip.keyword(fb.status)
+			m.ret()
+			return
+		}
+		'fiber-done?' {
+			if args.len != 1 {
+				return error('fiber-done? expects a fiber id, got ${args.len} argument(s)')
+			}
+			id := args[0].as_int() or { return error('fiber-done? expects a fiber id, got ${printer.write(args[0])}') }
+			fb := m.fibers[int(id)] or { return error('no such fiber: ${id}') }
+			m.val = blip.boolean(fb.status == 'done')
+			m.ret()
+			return
+		}
+		'module-paths' {
+			// Modules as data (roadmap B5): the loaded set is an ordinary
+			// list of paths, in load order, not hidden machine state. A
+			// program can inspect what it stands on; the emitter notes
+			// each inlined require the same way, so both engines agree.
+			if args.len != 0 {
+				return error('module-paths expects no arguments, got ${args.len}')
+			}
+			mut items := []blip.Value{}
+			for p in m.loaded {
+				items << blip.string(p)
+			}
+			m.val = blip.list_from(items)
 			m.ret()
 			return
 		}
@@ -1781,8 +2174,13 @@ fn (mut m Machine) call_primitive(name string, args []blip.Value) ! {
 		// interpreter from there. That is the price of keeping prims and the
 		// machine independent, and it is paid in one place rather than by giving
 		// prims a machine reference.
-		'map', 'filter', 'reject', 'keep', 'for-each', 'vector-map' {
+		'map', 'filter', 'reject', 'for-each', 'vector-map' {
 			return m.hof(name, args)
+		}
+		'keep' {
+			// Removed in v2 (roadmap A2): `keep` duplicated `filter`.
+			// Recipe if you miss it: (def keep filter).
+			return error('`keep` was removed in v2; use `filter`')
 		}
 		'fold', 'reduce' {
 			return m.fold(name, args)
@@ -1918,6 +2316,7 @@ fn (mut m Machine) call_primitive(name string, args []blip.Value) ! {
 
 // ------------------------------------------------------------ special forms
 
+// stability: internal
 pub fn special_form(name string) bool {
 	match name {
 		'quote', 'if', 'define', 'set!', 'lambda', 'fn', 'λ', 'begin', 'let', 'let*', 'letrec', 'and',
@@ -1958,7 +2357,10 @@ fn (mut m Machine) eval_special(name string, id blip.NodeId, kids []blip.NodeId)
 			return
 		}
 		'define' {
-			return m.eval_define(kids)
+			// Removed in v2 (roadmap A2): `define` was `def` under a
+			// longer name. Recipe: (define (f x) body) becomes (def (f x) body),
+			// (define v expr) becomes (def v expr). Run `blip migrate` to rewrite.
+			return error('`define` was removed in v2; use `def`')
 		}
 		'define/contract' {
 			return m.eval_define_contract(kids)
@@ -1986,7 +2388,10 @@ fn (mut m Machine) eval_special(name string, id blip.NodeId, kids []blip.NodeId)
 			if kids.len != 2 {
 				return error('macex needs one form: (macex (macro arg ...))')
 			}
+			prev_swallow := m.swallow_errors
+			m.swallow_errors = false
 			m.val = m.macex(kids[1])!
+			m.swallow_errors = prev_swallow
 			m.ret()
 			return
 		}
@@ -2007,16 +2412,22 @@ fn (mut m Machine) eval_special(name string, id blip.NodeId, kids []blip.NodeId)
 			return
 		}
 		'lambda' {
-			return m.eval_lambda(kids)
+			// Removed in v2 (roadmap A2): `lambda` was `fn` under a
+			// longer name. Recipe: (lambda (x) body) becomes (fn [x] body).
+			return error('`lambda` was removed in v2; use `(fn [x] body)`')
 		}
 		'defined?' {
 			return m.eval_defined(kids)
 		}
-		'fn', 'λ' {
-			// (fn [x] body) is (lambda (x) body): the short, canonical form.
-			// `lambda` is the alias for migrants from Scheme/Racket/Elisp/Steel
-			// and `λ` spells the same form for Racket users. All three share
-			// one implementation and one parameter syntax (see parse_params).
+		'λ' {
+			// Removed in v2 (roadmap A2) with `lambda`: the canonical
+			// spelling is `fn`. Recipe: (λ [x] body) becomes (fn [x] body).
+			return error('`λ` was removed in v2; use `(fn [x] body)`')
+		}
+		'fn' {
+			// The one function form: `(fn [x] body)`. Internal transforms
+			// build the same shape with a list parameter node, which this
+			// path accepts exactly as the old `lambda` path did.
 			if kids.len < 2 {
 				return error('fn needs a parameter list: (fn [x] body)')
 			}
@@ -2091,12 +2502,10 @@ fn (mut m Machine) eval_special(name string, id blip.NodeId, kids []blip.NodeId)
 			m.goto(m.transform_letrec(kids))
 		}
 		'when' {
-			if kids.len < 2 {
-				return error('when needs a test: (when test body...)')
-			}
-			// (when c body...) => (if c (begin body...))
-			body := m.node_of('begin', kids[1..])
-			m.goto(m.node_of('if', [kids[1], body, m.nil_node()]))
+			// Removed in v2 (roadmap A2): statement `when` is gone; `#:when`
+			// guards are unaffected. Recipe: (when c body...)
+			// becomes (if c (begin body...)).
+			return error('`when` was removed in v2; use `(if c (begin body...))`')
 		}
 		'unless' {
 			if kids.len < 2 {
@@ -2110,10 +2519,10 @@ fn (mut m Machine) eval_special(name string, id blip.NodeId, kids []blip.NodeId)
 			m.goto(m.transform_cond(kids))
 		}
 		'case' {
-			if kids.len < 2 {
-				return error('case needs a subject: (case x [(1) one] ...)')
-			}
-			m.goto(m.transform_case(kids))
+			// Removed in v2 (roadmap A2): literal-`match` does the same job
+			// with destructuring. Recipe: (case X [(a b) v] ...)
+			// becomes (match X [(list a b) v] ...).
+			return error('`case` was removed in v2; use `match` with literal patterns')
 		}
 		'loop' {
 			if kids.len < 2 {
@@ -2134,10 +2543,11 @@ fn (mut m Machine) eval_special(name string, id blip.NodeId, kids []blip.NodeId)
 			return m.eval_try(kids)
 		}
 		'do' {
-			// `(do a b)` is `(begin a b)`, written so a macro can emit it. The
-			// examples' macros use it because `begin` inside a macro reads as the
-			// macro's own body.
-			m.goto(m.make_begin(kids[1..]))
+			// Removed in v2 (roadmap A2): `do` was `begin` under another
+			// name. Macros and programs emit `begin` now. A user macro
+			// cannot bring it back (special forms win over macros), so
+			// the recipe is `blip migrate`, not an alias.
+			return error('`do` was removed in v2; use `begin`')
 		}
 		'match' {
 			return m.eval_match(kids)
@@ -2340,9 +2750,9 @@ fn (mut m Machine) eval_define(kids []blip.NodeId) ! {
 		// kids[2..] -- not sig[1..], which is the parameter list.
 		//
 		// A known type name in first body position with more forms after it
-		// is the erased return annotation: `(define (add (x int)) int ...)`.
+		// is the erased return annotation: `(def (add (x int)) int ...)`.
 		// A bare symbol there with nothing after it is still the body --
-		// `(define (id x) x)` -- and an unknown name is still a body form,
+		// `(def (id x) x)` -- and an unknown name is still a body form,
 		// so an ordinary first form is never misread as a type.
 		mut body_at := 2
 		if kids.len > 3 && m.arena.node(kids[2]).tag == .sym
@@ -2591,6 +3001,7 @@ fn (m &Machine) is_erased_annotation(id blip.NodeId) bool {
 	return blip.is_type_name(m.arena.node(kids[1]).value)
 }
 
+// stability: internal
 pub fn (mut m Machine) parse_params(plist []blip.NodeId, who string) !ParamSpec {
 	mut spec := ParamSpec{
 		names:        []string{}
@@ -2739,12 +3150,12 @@ pub fn (mut m Machine) parse_params(plist []blip.NodeId, who string) !ParamSpec 
 
 fn (mut m Machine) eval_lambda(kids []blip.NodeId) ! {
 	if kids.len < 2 {
-		return error('lambda needs a parameter list')
+		return error('fn needs a parameter list')
 	}
 	plist := m.arena.kids(kids[1])
-	spec := m.parse_params(plist, 'lambda')!
+	spec := m.parse_params(plist, 'fn')!
 	body := m.apply_destructures(spec, m.make_begin(kids[2..]))
-	m.val = m.make_closure(spec, body, m.env, 'lambda')
+	m.val = m.make_closure(spec, body, m.env, 'fn')
 	m.ret()
 }
 
@@ -2754,6 +3165,7 @@ fn (mut m Machine) eval_lambda(kids []blip.NodeId) ! {
 // One place, because a rest parameter and a labelled parameter are different
 // constructors and picking the wrong one is silent: a labelled closure built by
 // the plain constructor has arity 3 and rejects every call with two arguments.
+// stability: internal
 pub fn (mut m Machine) make_closure(spec ParamSpec, body blip.NodeId, env blip.EnvId, name string) blip.Value {
 	if spec.opt_from >= 0 {
 		return blip.labelled(spec.names, body, env, name, spec.opt_from, spec.opt_names,
@@ -2777,23 +3189,28 @@ pub fn (mut m Machine) make_closure(spec ParamSpec, body blip.NodeId, env blip.E
 // a name that does not exist. The first version used dots and every `use` and
 // every `let` destructuring failed with "unbound identifier: use (in field access
 // use.1)".
+// stability: internal
 pub fn (mut m Machine) fresh(base string) string {
 	m.gensym++
 	return base + '_' + m.gensym.str()
 }
 
+// stability: stable
 pub fn (mut m Machine) sym_node(name string) blip.NodeId {
 	return m.locate_node(m.arena.str_leaf(.sym, name))
 }
 
+// stability: stable
 pub fn (mut m Machine) nil_node() blip.NodeId {
 	return m.locate_node(m.arena.leaf(.nil))
 }
 
+// stability: stable
 pub fn (mut m Machine) int_node(n i64) blip.NodeId {
 	return m.locate_node(m.arena.int_leaf(.int, n))
 }
 
+// stability: stable
 pub fn (mut m Machine) string_node(s string) blip.NodeId {
 	return m.locate_node(m.arena.str_leaf(.str, s))
 }
@@ -2801,6 +3218,7 @@ pub fn (mut m Machine) string_node(s string) blip.NodeId {
 // list_of2 is list_of with the two lists zipped. Binding forms and argument lists
 // are always written as pairs, and a helper that zips them keeps
 // transform_let_assert and transform_use from each building the pair by hand.
+// stability: stable
 pub fn (mut m Machine) list_of2(names []blip.NodeId, vals []blip.NodeId) blip.NodeId {
 	mut items := []blip.NodeId{}
 	mut i := 0
@@ -2812,6 +3230,7 @@ pub fn (mut m Machine) list_of2(names []blip.NodeId, vals []blip.NodeId) blip.No
 }
 
 // node_of builds a list headed by the named symbol, followed by `tail`.
+// stability: stable
 pub fn (mut m Machine) node_of(head string, tail []blip.NodeId) blip.NodeId {
 	mut items := []blip.NodeId{}
 	items << m.sym_node(head)
@@ -2824,6 +3243,7 @@ pub fn (mut m Machine) node_of(head string, tail []blip.NodeId) blip.NodeId {
 	return m.list_of(items)
 }
 
+// stability: stable
 pub fn (mut m Machine) list_of(items []blip.NodeId) blip.NodeId {
 	id := m.arena.open(.list)
 	m.arena.finish(id, items)
@@ -2831,6 +3251,7 @@ pub fn (mut m Machine) list_of(items []blip.NodeId) blip.NodeId {
 	return m.locate_node(id)
 }
 
+// stability: stable
 pub fn (mut m Machine) call_node(callee blip.NodeId, args []blip.NodeId) blip.NodeId {
 	mut items := []blip.NodeId{}
 	items << callee
@@ -2842,6 +3263,7 @@ pub fn (mut m Machine) call_node(callee blip.NodeId, args []blip.NodeId) blip.No
 
 // make_begin synthesises (begin e ...). A one-expression body is returned as-is,
 // and that is exactly what keeps a tail call a tail call.
+// stability: stable
 pub fn (mut m Machine) make_begin(forms []blip.NodeId) blip.NodeId {
 	if forms.len == 0 {
 		return m.nil_node()
@@ -3128,12 +3550,12 @@ fn (mut m Machine) eval_struct(kids []blip.NodeId) ! {
 	// expanded here rather than in `__make-struct` because a struct of two fields
 	// called with one argument is otherwise an arity error reported about a
 	// primitive the user never wrote.
-	src += '(define (${name} ${params.join(' ')}) (__make-struct (quote ${name}) (quote [${quoted_fields.join(' ')}]) ${params.join(' ')}))\n'
-	src += '(define ${low}? (fn [v] (and (struct? v) (= (struct-name v) (quote ${name})))))\n'
+	src += '(def (${name} ${params.join(' ')}) (__make-struct (quote ${name}) (quote [${quoted_fields.join(' ')}]) ${params.join(' ')}))\n'
+	src += '(def ${low}? (fn [v] (and (struct? v) (= (struct-name v) (quote ${name})))))\n'
 	for f in fields {
-		src += '(define ${low}-${f} (fn [v] (struct-ref v (quote ${f}))))\n'
+		src += '(def ${low}-${f} (fn [v] (struct-ref v (quote ${f}))))\n'
 		if mutable {
-			src += '(define set-${low}-${f}! (fn [v x] (__struct-mutate! v (quote ${f}) x)))\n'
+			src += '(def set-${low}-${f}! (fn [v x] (__struct-mutate! v (quote ${f}) x)))\n'
 		}
 	}
 	if opaque {
@@ -3141,7 +3563,7 @@ fn (mut m Machine) eval_struct(kids []blip.NodeId) ! {
 		// constructor is the only way in. The predicate and the accessors stay
 		// public: they cannot make a value that does not exist.
 		src =
-			'(define ${name}__ctor (fn [${params.join(' ')}] (__make-struct (quote ${name}) (quote [${quoted_fields.join(' ')}]) ${params.join(' ')})))\n' +
+			'(def ${name}__ctor (fn [${params.join(' ')}] (__make-struct (quote ${name}) (quote [${quoted_fields.join(' ')}]) ${params.join(' ')})))\n' +
 			src
 	}
 	m.eval_generated(src) or {
@@ -3155,7 +3577,7 @@ fn (mut m Machine) eval_struct(kids []blip.NodeId) ! {
 
 // require => load another file into THIS machine.
 //
-// `(require "lib/geometry.vl")` loads the file and its definitions land in the
+// `(require "lib/geometry.blip")` loads the file and its definitions land in the
 // global frame, which is what makes them visible to the requirer. The filters --
 // `only-in` and `prefix-in` -- are accepted and ignored, because implementing
 // them means renaming what a file defines, which needs the file's forms rather
@@ -3165,7 +3587,7 @@ fn (mut m Machine) eval_struct(kids []blip.NodeId) ! {
 // resolve_path makes a relative `require` relative to the file that required it,
 // not to the process's working directory.
 //
-// `./x.vl` and `x.vl` therefore mean one thing -- the same module -- and a package
+// `./x.blip` and `x.blip` therefore mean one thing -- the same module -- and a package
 // can never be shadowed by an unrelated file of the same name sitting in whatever
 // directory the program was started from. It is also why `load` records the
 // source path it is running: this is the only consumer of it.
@@ -3293,6 +3715,7 @@ fn (mut m Machine) build_collection(id blip.NodeId, items []blip.Value) !blip.Va
 		return error('a table literal needs an even number of elements, got ${items.len}')
 	}
 	mut pairs := map[string]blip.Value{}
+	mut order := []string{}
 	mut i := 0
 	for i + 1 < items.len {
 		key := items[i]
@@ -3308,13 +3731,16 @@ fn (mut m Machine) build_collection(id blip.NodeId, items []blip.Value) !blip.Va
 			}
 		}
 
+		if ks !in pairs {
+			order << ks
+		}
 		pairs[ks] = items[i + 1]
 		i += 2
 	}
 	if tag == .buffer {
-		return blip.buffer(pairs)
+		return blip.buffer_ordered(pairs, order)
 	}
-	return blip.table(pairs)
+	return blip.table_ordered(pairs, order)
 }
 
 // is_destructuring reports whether a binding form's left side is a PATTERN rather

@@ -74,6 +74,10 @@ fn main() {
 	s.quit_stops_reading()
 	s.the_prompt_shows_the_depth()
 	s.golden_stdin_to_stdout()
+	s.nested_expectations_are_documentation_by_default()
+	s.nested_flag_checks_nested_prints()
+	s.doc_golden_matches()
+	s.doc_std_matches_api_page()
 
 	if s.fails > 0 {
 		println('${s.fails} FAILURE(S)')
@@ -86,7 +90,7 @@ fn main() {
 // ---- in-process checks -------------------------------------------------
 
 fn (mut s Suite) definitions_persist_between_lines() bool {
-	lines := ['(define x 41)', '(define (f) (+ x 1))', '(f)']
+	lines := ['(def x 41)', '(def (f) (+ x 1))', '(f)']
 	h := host.new_capture()
 	mut r := repl.new(h)
 	r.run_lines(lines)
@@ -96,7 +100,7 @@ fn (mut s Suite) definitions_persist_between_lines() bool {
 }
 
 fn (mut s Suite) an_unfinished_form_is_not_an_error() bool {
-	lines := ['(define (sq x)', '  (* x x))', '(sq 7)']
+	lines := ['(def (sq x)', '  (* x x))', '(sq 7)']
 	h := host.new_capture()
 	mut r := repl.new(h)
 	r.run_lines(lines)
@@ -111,18 +115,19 @@ fn (mut s Suite) an_unfinished_string_is_not_an_error() bool {
 	mut r := repl.new(h)
 	r.run_lines(lines)
 	// The newline the two lines were joined with is INSIDE the string literal --
-	// the reader accepts a literal newline there -- so the first captured line
-	// contains one. What matters is that nothing errored and both halves arrived.
-	got := h.lines().join('')
+	// the reader accepts a literal newline there -- so the captured transcript
+	// contains one. `display` is verbatim (roadmap A1.2), so nothing lands in
+	// lines; what matters is that nothing errored and both halves arrived.
+	got := h.transcript()
 	ok := got.contains('one') && got.contains(' two') && !got.contains('error')
 	return s.passed('an unfinished string is not an error', ok,
-		'a string spanning two lines was read whole', 'got ${h.lines()}')
+		'a string spanning two lines was read whole', 'got ${h.lines()} / ${got}')
 }
 
 fn (mut s Suite) a_bad_form_does_not_end_the_session() bool {
 	h := host.new_capture()
 	mut r := repl.new(h)
-	r.run_lines(['(car 1)', '(define fine 1)', 'fine'])
+	r.run_lines(['(car 1)', '(def fine 1)', 'fine'])
 	got := h.lines().join('|')
 	want := 'error: car: car expects a pair, got 1|fine|1'
 	return s.passed('a bad form does not end the session', got == want,
@@ -136,7 +141,7 @@ fn (mut s Suite) a_read_error_does_not_end_the_session() bool {
 	// session must report it rather than sit waiting for a bracket that is never
 	// coming -- which is why is_open() uses a depth scan and not the reader's
 	// `incomplete` diagnostic.
-	r.run_lines([')', '(define fine 2)', 'fine'])
+	r.run_lines([')', '(def fine 2)', 'fine'])
 	got := h.lines().join('|')
 	ok := got.ends_with('|fine|2')
 	return s.passed('a read error does not end the session', ok,
@@ -146,10 +151,10 @@ fn (mut s Suite) a_read_error_does_not_end_the_session() bool {
 fn (mut s Suite) load_and_reload_use_the_running_machine() bool {
 	h := host.new_capture()
 	mut r := repl.new(h)
-	h.give_file('lib.vl', '(define from-file 10)\n(define (twice n) (* 2 n))')
-	r.run_lines(['(define before 1)', ',l lib.vl', '(twice from-file)', 'before', ',r'])
+	h.give_file('lib.blip', '(def from-file 10)\n(def (twice n) (* 2 n))')
+	r.run_lines(['(def before 1)', ',l lib.blip', '(twice from-file)', 'before', ',r'])
 	got := h.lines().join('|')
-	want := 'before|loaded lib.vl|20|1|loaded lib.vl'
+	want := 'before|loaded lib.blip|20|1|loaded lib.blip'
 	return s.passed('load and reload use the running machine', got == want,
 		'a definition from before the load survives it, and ,r works', 'got ${got}, want ${want}')
 }
@@ -157,9 +162,9 @@ fn (mut s Suite) load_and_reload_use_the_running_machine() bool {
 fn (mut s Suite) a_missing_load_reports_and_continues() bool {
 	h := host.new_capture()
 	mut r := repl.new(h)
-	r.run_lines([',l nope.vl', '(+ 1 1)'])
+	r.run_lines([',l nope.blip', '(+ 1 1)'])
 	got := h.lines().join('|')
-	want := 'error: no such file in the capture host: nope.vl|2'
+	want := 'error: no such file in the capture host: nope.blip|2'
 	return s.passed('a missing load reports and continues', got == want,
 		'the error did not end the session', 'got ${got}, want ${want}')
 }
@@ -175,7 +180,7 @@ fn (mut s Suite) quit_stops_reading() bool {
 fn (mut s Suite) the_prompt_shows_the_depth() bool {
 	cases := [
 		['(+ 1 2)', 'blip:1> '],
-		['(define (f x)', 'blip:2> '],
+		['(def (f x)', 'blip:2> '],
 		['(+ 1', 'blip:2> '],
 		['(print "a string', 'blip:2> '],
 		['"a string', 'blip"> '],
@@ -210,17 +215,17 @@ fn (mut s Suite) golden_stdin_to_stdout() bool {
 
 	// The input is written here rather than checked in, because it is also the
 	// documentation of what the session does: multi-line input, a failure, a
-	// recovery, a failed load, and a quit. `,l no-such-file.vl` is here to prove
+	// recovery, a failed load, and a quit. `,l no-such-file.blip` is here to prove
 	// that a FAILED load does not end the session either.
 	input := [
-		'(define (greet name)',
+		'(def (greet name)',
 		'  (format "hello, ~a" name))',
 		'(greet "world")',
 		'(car 1)',
 		'(greet "again")',
-		',l no-such-file.vl',
+		',l no-such-file.blip',
 		'(greet "still here")',
-		'(print "a string',
+		'(println "a string',
 		'that spans two lines")',
 		'(format "~s" "quoted here")',
 		',q',
@@ -258,6 +263,83 @@ fn (mut s Suite) golden_stdin_to_stdout() bool {
 	}
 	s.fail('golden stdin to stdout', first_difference(expected, actual))
 	return false
+}
+
+// nested_expectations_are_documentation_by_default pins the A1.3 rule: a
+// nested `;=>` -- even a wrong one -- never fails `blip test`. The fixture
+// carries a deliberately false nested expectation and still exits 0.
+fn (mut s Suite) nested_expectations_are_documentation_by_default() bool {
+	root := repo_root()
+	exe := os.join_path(root, exe_name)
+	fix := os.join_path(root, 'tests', 'nested_ignored.blip')
+	code := os.system('"${exe}" test "${fix}" > "${os.join_path(os.vtmp_dir(), 'blip_nested.out')}" 2>&1')
+	return s.passed('nested expectations are documentation by default', code == 0,
+		'a wrong nested ;=> still exits 0', 'exit was ${code}')
+}
+
+// nested_flag_checks_nested_prints pins the opt-in half: `--nested` fails
+// the same fixture (the nested print mismatches per-fragment), passes a
+// fixture whose nested prints are true, and names the rule in the output.
+fn (mut s Suite) nested_flag_checks_nested_prints() bool {
+	root := repo_root()
+	exe := os.join_path(root, exe_name)
+	tmp := os.vtmp_dir()
+	ignored := os.join_path(root, 'tests', 'nested_ignored.blip')
+	checked := os.join_path(root, 'tests', 'nested_checked.blip')
+	out := os.join_path(tmp, 'blip_nested_flag.out')
+	bad := os.system('"${exe}" test --nested "${ignored}" > "${out}" 2>&1')
+	good := os.system('"${exe}" test --nested "${checked}" > "${out}" 2>&1')
+	msg := os.read_file(out) or { '' }
+	ok := bad != 0 && good == 0
+	return s.passed('nested flag checks nested prints', ok,
+		'--nested fails the wrong nesting and passes the true one',
+		'bad exit ${bad}, good exit ${good}, output: ${msg.limit(200)}')
+}
+
+// doc_golden_matches pins the `blip doc` format byte for byte: the demo
+// fixture covers every shape doc understands (def with annotated params,
+// plain value, undocumented def, defmacro, struct, ignored trailing doc),
+// and the golden is the exact stdout.
+fn (mut s Suite) doc_golden_matches() bool {
+	root := repo_root()
+	exe := os.join_path(root, exe_name)
+	fix := os.join_path(root, 'tests', 'doc_demo.blip')
+	got_path := os.join_path(os.vtmp_dir(), 'blip_doc_demo.out')
+	want_path := os.join_path(root, 'tests', 'golden', 'doc_demo.md')
+	os.system('"${exe}" doc "${fix}" > "${got_path}" 2>&1')
+	got := os.read_file(got_path) or { '' }
+	want := os.read_file(want_path) or { '' }
+	// CRLF would be a platform artifact, not a doc change: the CLI writes
+	// LF, and so does the golden.
+	ok := got.replace('\r\n', '\n') == want.replace('\r\n', '\n')
+	return s.passed('blip doc matches the golden', ok, 'fixture format pinned',
+		'got ${got.len} bytes, want ${want.len} bytes')
+}
+
+// doc_std_matches_api_page is the freshness gate for the site API
+// reference: site/content/api.md is `blip doc lib/std.blip` under a fixed
+// header, so editing the std without regenerating the page fails here.
+// The header is the first three lines (title, blank, generated-by note).
+fn (mut s Suite) doc_std_matches_api_page() bool {
+	root := repo_root()
+	exe := os.join_path(root, exe_name)
+	got_path := os.join_path(os.vtmp_dir(), 'blip_doc_std.out')
+	os.system('"${exe}" doc "${os.join_path(root, 'lib', 'std.blip')}" > "${got_path}" 2>&1')
+	got := os.read_file(got_path) or { '' }
+	page := os.read_file(os.join_path(root, 'site', 'content', 'api.md')) or { '' }
+	lines := page.split_into_lines()
+	if lines.len < 4 {
+		return s.passed('api.md carries the std reference', false, 'page too short', page.len.str())
+	}
+	header_ok := lines[0] == '# Blip API reference'
+		&& lines[2] == 'Generated by `blip doc lib/std.blip`; do not edit.'
+	mut body := lines[4..].join('\n')
+	if page.ends_with('\n') {
+		body += '\n'
+	}
+	ok := header_ok && body.replace('\r\n', '\n') == got.replace('\r\n', '\n')
+	return s.passed('api.md carries the std reference', ok, 'freshness pinned',
+		'header ${header_ok}, body ${body.len} vs ${got.len} bytes')
 }
 
 // first_difference prints a small window around the first line that differs,

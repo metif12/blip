@@ -29,6 +29,7 @@ module main
 import blip
 import blip.host
 import blip.machine
+import blip.manifest
 import blip.printer
 
 struct Suite {
@@ -86,11 +87,11 @@ fn fails(f fn () !blip.Value) bool {
 
 fn (mut s Suite) two_machines_are_independent() bool {
 	mut a, mut b, _, _ := pair()
-	a.run_str('(define x 1) (define (f) x)') or {
+	a.run_str('(def x 1) (def (f) x)') or {
 		s.fail('two machines are independent', 'a: ${err.msg()}')
 		return false
 	}
-	b.run_str('(define x 2) (define (f) (* 10 x))') or {
+	b.run_str('(def x 2) (def (f) (* 10 x))') or {
 		s.fail('two machines are independent', 'b: ${err.msg()}')
 		return false
 	}
@@ -102,7 +103,7 @@ fn (mut s Suite) two_machines_are_independent() bool {
 
 fn (mut s Suite) a_definition_does_not_cross_machines() bool {
 	mut a, mut b, _, _ := pair()
-	a.run_str('(define only-in-a 1)') or {
+	a.run_str('(def only-in-a 1)') or {
 		s.fail('a definition does not cross machines', 'setup: ${err.msg()}')
 		return false
 	}
@@ -124,11 +125,11 @@ fn (mut s Suite) a_definition_does_not_cross_machines() bool {
 
 fn (mut s Suite) run_str_accumulates() bool {
 	_, mut m, _, _ := pair()
-	m.run_str('(define a 1)') or {
+	m.run_str('(def a 1)') or {
 		s.fail('run_str accumulates', 'setup: ${err.msg()}')
 		return false
 	}
-	m.run_str('(define b (+ a 1)) (define (uses-both) (+ a b))') or {
+	m.run_str('(def b (+ a 1)) (def (uses-both) (+ a b))') or {
 		s.fail('run_str accumulates', err.msg())
 		return false
 	}
@@ -142,7 +143,7 @@ fn (mut s Suite) run_str_accumulates() bool {
 
 fn (mut s Suite) a_closure_survives_a_later_read() bool {
 	_, mut m, _, _ := pair()
-	m.run_str('(define (adder n) (fn [x] (+ x n))) (define add10 (adder 10))') or {
+	m.run_str('(def (adder n) (fn [x] (+ x n))) (def add10 (adder 10))') or {
 		s.fail('a closure survives a later read', 'setup: ${err.msg()}')
 		return false
 	}
@@ -152,7 +153,7 @@ fn (mut s Suite) a_closure_survives_a_later_read() bool {
 	mut big := ''
 	mut n := 0
 	for n < 300 {
-		big += '(define filler${n} ${n})\n'
+		big += '(def filler${n} ${n})\n'
 		n++
 	}
 	m.run_str(big) or {
@@ -169,13 +170,13 @@ fn (mut s Suite) a_closure_survives_a_later_read() bool {
 
 fn (mut s Suite) load_evaluates_into_the_running_machine() bool {
 	_, mut m, _, h := pair()
-	h.give_file('lib.vl',
-		'(define loaded-value 41)\n(define (loaded-fn) (+ loaded-value 1))')
-	m.run_str('(define before 1)') or {
+	h.give_file('lib.blip',
+		'(def loaded-value 41)\n(def (loaded-fn) (+ loaded-value 1))')
+	m.run_str('(def before 1)') or {
 		s.fail('load evaluates into the running machine', 'setup: ${err.msg()}')
 		return false
 	}
-	m.load('lib.vl') or {
+	m.load('lib.blip') or {
 		s.fail('load evaluates into the running machine', err.msg())
 		return false
 	}
@@ -189,26 +190,43 @@ fn (mut s Suite) load_evaluates_into_the_running_machine() bool {
 		'loaded-fn=${text(got)} before=${text(before)}')
 }
 
-// `.vl` still loads, but the load records a deprecation pointing at `.blip`.
-// A deprecation that breaks programs is a removal, and a warning nobody can
-// read is silence, so the suite asserts the value loads AND the warning lands.
-fn (mut s Suite) vl_extension_load_warns_deprecation() bool {
+// `.vl` and `.lip` do not load in v2 (roadmap A2): the loader refuses with
+// a migration line naming `.blip`, instead of the old deprecation warning.
+// This pins the refusal and the message, not just failure.
+fn (mut s Suite) vl_extension_load_is_refused() bool {
 	_, mut m, _, h := pair()
-	h.give_file('lib.vl', '(define loaded-value 41)\n')
+	h.give_file('lib.vl', '(def loaded-value 41)\n')
+	h.give_file('old.lip', '(def loaded-value 41)\n')
 	m.load('lib.vl') or {
-		s.fail('a .vl load warns deprecation', err.msg())
+		if err.msg().contains('v2 loads .blip files only') {
+			return s.record('a .vl load is refused with a migration line', true,
+				'refused naming .blip', '')
+		}
+		s.fail('a .vl load is refused with a migration line', 'wrong error: ${err.msg()}')
 		return false
 	}
-	if m.warnings.len != 1 || !m.warnings[0].contains('.blip') {
-		s.fail('a .vl load warns deprecation', 'warnings=${m.warnings}')
+	s.fail('a .vl load is refused with a migration line', 'load returned a value')
+	return false
+}
+
+fn (mut s Suite) lip_extension_load_is_refused() bool {
+	_, mut m, _, h := pair()
+	h.give_file('old.lip', '(def loaded-value 41)\n')
+	m.load('old.lip') or {
+		if err.msg().contains('v2 loads .blip files only') {
+			return s.record('a .lip load is refused with a migration line', true,
+				'refused naming .blip', '')
+		}
+		s.fail('a .lip load is refused with a migration line', 'wrong error: ${err.msg()}')
 		return false
 	}
-	return s.record('a .vl load warns deprecation', true, 'loads and records one warning naming .blip', '')
+	s.fail('a .lip load is refused with a migration line', 'load returned a value')
+	return false
 }
 
 fn (mut s Suite) a_missing_file_is_an_error() bool {
 	_, mut m, _, _ := pair()
-	m.load('missing.vl') or {
+	m.load('missing.blip') or {
 		return s.record('a missing file is an error', true,
 			'the host reported it and the host survived', '')
 	}
@@ -217,13 +235,21 @@ fn (mut s Suite) a_missing_file_is_an_error() bool {
 }
 
 fn (mut s Suite) print_goes_to_the_host_and_to_out() bool {
+	// v2 (roadmap A1.2): `print` is VERBATIM -- no trailing newline -- so it
+	// reaches the host's transcript but completes no line; `println` is the
+	// old `print` and completes one. `m.out` collects one fragment per call
+	// either way; the newline is the host's business.
 	_, mut m, _, h := pair()
 	m.run_str('(print "hello" 42)') or {
 		s.fail('print goes to the host', err.msg())
 		return false
 	}
-	if h.lines().len != 1 || h.lines()[0] != '"hello" 42' {
-		s.fail('print goes to the host', 'host.lines() = ${h.lines()}')
+	if h.lines().len != 0 {
+		s.fail('print is verbatim', 'host.lines() = ${h.lines()}')
+		return false
+	}
+	if h.transcript() != '"hello" 42' {
+		s.fail('print goes to the host', 'transcript = ${h.transcript()}')
 		return false
 	}
 	if m.out.len != 1 || m.out[0] != '"hello" 42' {
@@ -231,19 +257,34 @@ fn (mut s Suite) print_goes_to_the_host_and_to_out() bool {
 		return false
 	}
 	// `display` differs from `print` in exactly one way: no quotes on strings.
+	// It is verbatim too, so it appends to the same transcript, no new line.
 	m.run_str('(display "raw" :kw)') or {}
 	if m.out.len != 2 || m.out[1] != 'raw :kw' {
 		s.fail('display shows strings raw', 'machine.out = ${m.out}')
 		return false
 	}
+	if h.transcript() != '"hello" 42raw :kw' {
+		s.fail('display is verbatim', 'transcript = ${h.transcript()}')
+		return false
+	}
+	// `println` ends the line: one entry in host.lines(), same fragment in out.
+	m.run_str('(println "done" 7)') or {}
+	if h.lines().len != 1 || h.lines()[0] != '"done" 7' {
+		s.fail('println ends the line', 'host.lines() = ${h.lines()}')
+		return false
+	}
+	if m.out.len != 3 || m.out[2] != '"done" 7' {
+		s.fail('println goes to out', 'machine.out = ${m.out}')
+		return false
+	}
 	return s.record('print goes to the host and to out', true,
-		'one line each in host.lines() and machine.out', '')
+		'verbatim print/display in transcript and out, println in lines', '')
 }
 
 fn (mut s Suite) output_stays_with_its_machine() bool {
 	mut a, mut b, ha, hb := pair()
-	a.run_str('(print "from a")') or {}
-	b.run_str('(print "from b")') or {}
+	a.run_str('(println "from a")') or {}
+	b.run_str('(println "from b")') or {}
 	ok := ha.lines().len == 1 && ha.lines()[0] == '"from a"' && hb.lines().len == 1 && hb.lines()[0] == '"from b"'
 	return s.record('output stays with its machine', ok, 'each host saw only its own line',
 		'a=${ha.lines()} b=${hb.lines()}')
@@ -268,7 +309,7 @@ fn (mut s Suite) a_step_limit_is_per_machine() bool {
 
 fn (mut s Suite) a_machine_survives_a_bad_program() bool {
 	_, mut m, _, _ := pair()
-	m.run_str('(define good 7)') or {
+	m.run_str('(def good 7)') or {
 		s.fail('a machine survives a bad program', 'setup: ${err.msg()}')
 		return false
 	}
@@ -314,6 +355,126 @@ fn (mut s Suite) the_host_supplies_input() bool {
 	return s.record('the host supplies input', true, 'one line, then end of input', '')
 }
 
+// E2a: a manifest with `fs` off removes the file prims, so a later use
+// fails cleanly as `unbound identifier` instead of running. The manifest
+// stays stored on the machine for E2b `blip check`.
+fn (mut s Suite) manifest_fs_off_disables_file_prims() bool {
+	_, mut m, _, _ := pair()
+	mf := manifest.parse('(module m)\n(blip 2)\n(features (fs #f))') or {
+		s.fail('fs off disables file prims', err.msg())
+		return false
+	}
+	m.apply_manifest(mf) or {
+		s.fail('fs off disables file prims', err.msg())
+		return false
+	}
+	if m.applied_manifest.feature('fs') {
+		s.fail('fs off disables file prims', 'stored manifest still has fs on')
+		return false
+	}
+	m.run_str('(read-file "x")') or {
+		if err.msg().contains('unbound identifier: read-file') {
+			return s.record('fs off disables file prims', true, 'read-file unbound after apply', '')
+		}
+		s.fail('fs off disables file prims', 'wrong error: ${err.msg()}')
+		return false
+	}
+	s.fail('fs off disables file prims', 'read-file still ran')
+	return false
+}
+
+fn (mut s Suite) manifest_env_off_disables_env() bool {
+	_, mut m, _, _ := pair()
+	mf := manifest.parse('(module m)\n(blip 2)\n(features (env #f))') or {
+		s.fail('env off disables env', err.msg())
+		return false
+	}
+	m.apply_manifest(mf) or {
+		s.fail('env off disables env', err.msg())
+		return false
+	}
+	m.run_str('(env "HOME")') or {
+		if err.msg().contains('unbound identifier: env') {
+			return s.record('env off disables env', true, 'env unbound after apply', '')
+		}
+		s.fail('env off disables env', 'wrong error: ${err.msg()}')
+		return false
+	}
+	s.fail('env off disables env', 'env still ran')
+	return false
+}
+
+// The fibers switch (landed with Track B4): a manifest with `fibers` off
+// disables the whole family -- spawn, resume, and yield alike -- and a
+// later use fails cleanly as `unbound identifier`, the same error a
+// removed table prim produces. Builtins never sat in the prims table, so
+// unregistering could not touch them; the capability check in
+// call_primitive covers them instead.
+fn (mut s Suite) manifest_fibers_off_disables_fibers() bool {
+	_, mut m, _, _ := pair()
+	mf := manifest.parse('(module m)\n(blip 2)\n(features (fibers #f))') or {
+		s.fail('fibers off disables fibers', err.msg())
+		return false
+	}
+	m.apply_manifest(mf) or {
+		s.fail('fibers off disables fibers', err.msg())
+		return false
+	}
+	if m.applied_manifest.feature('fibers') {
+		s.fail('fibers off disables fibers', 'stored manifest still has fibers on')
+		return false
+	}
+	m.run_str('(spawn (fn [] 1))') or {
+		if err.msg().contains('unbound identifier: spawn') {
+			return s.record('fibers off disables fibers', true, 'spawn unbound after apply', '')
+		}
+		s.fail('fibers off disables fibers', 'wrong error: ${err.msg()}')
+		return false
+	}
+	s.fail('fibers off disables fibers', 'spawn still ran')
+	return false
+}
+
+// E2a: an unknown capability is a hard error naming the blip.mod line,
+// not a silent no-op. `fibers` used to play this role (it did not exist
+// until Track B4 landed); now that it is a real switch the probe uses
+// `nope`.
+fn (mut s Suite) manifest_unknown_feature_errors() bool {
+	_, mut m, _, _ := pair()
+	mf := manifest.parse('(module m)\n(blip 2)\n(features (nope #f))') or {
+		s.fail('unknown feature errors', err.msg())
+		return false
+	}
+	m.apply_manifest(mf) or {
+		if err.msg().contains('blip.mod:3') && err.msg().contains("unknown feature 'nope'") {
+			return s.record('unknown feature errors', true, 'nope refused at blip.mod:3', '')
+		}
+		s.fail('unknown feature errors', 'wrong error: ${err.msg()}')
+		return false
+	}
+	s.fail('unknown feature errors', 'apply accepted nope')
+	return false
+}
+
+// E2a: a manifest with `fs` on keeps the file prims. `file-exists?`
+// answers a bool with no host setup, so it proves the prim survived.
+fn (mut s Suite) manifest_fs_on_keeps_file_prims() bool {
+	_, mut m, _, _ := pair()
+	mf := manifest.parse('(module m)\n(blip 2)\n(features (fs #t))') or {
+		s.fail('fs on keeps file prims', err.msg())
+		return false
+	}
+	m.apply_manifest(mf) or {
+		s.fail('fs on keeps file prims', err.msg())
+		return false
+	}
+	got := m.run_str('(file-exists? "no-such-blip-file")') or {
+		s.fail('fs on keeps file prims', err.msg())
+		return false
+	}
+	return s.record('fs on keeps file prims', text(got) == '#f', 'file-exists? answered #f', 'got ${text(got)}')
+}
+
 fn main() {
 	mut s := Suite{}
 	s.two_machines_are_independent()
@@ -321,13 +482,19 @@ fn main() {
 	s.run_str_accumulates()
 	s.a_closure_survives_a_later_read()
 	s.load_evaluates_into_the_running_machine()
-	s.vl_extension_load_warns_deprecation()
+	s.vl_extension_load_is_refused()
+	s.lip_extension_load_is_refused()
 	s.a_missing_file_is_an_error()
 	s.print_goes_to_the_host_and_to_out()
 	s.output_stays_with_its_machine()
 	s.a_step_limit_is_per_machine()
 	s.a_machine_survives_a_bad_program()
 	s.the_host_supplies_input()
+	s.manifest_fs_off_disables_file_prims()
+	s.manifest_env_off_disables_env()
+	s.manifest_fibers_off_disables_fibers()
+	s.manifest_unknown_feature_errors()
+	s.manifest_fs_on_keeps_file_prims()
 
 	if s.fails > 0 {
 		println('${s.fails} FAILURE(S)')

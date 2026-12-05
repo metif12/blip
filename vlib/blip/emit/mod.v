@@ -86,7 +86,7 @@ mut:
 	// recorded rather than worked around.
 	takes_kwargs map[string]bool
 	// base is the directory the source being compiled lives in, so a
-	// `require "lib/x.vl"` resolves next to THIS file rather than next to
+	// `require "lib/x.blip"` resolves next to THIS file rather than next to
 	// the process's working directory -- the same rule resolve_path uses in
 	// the machine.
 	base string
@@ -107,19 +107,22 @@ mut:
 // instead of being re-derived and forgotten, which is how the gate ended up
 // running examples with no `lookup-sym` and calling the silence a failure.
 $if wasm32 {
+// stability: internal
 	pub fn compile_program(src string) !Result {
 		return error('not available in wasm build')
 	}
 } $else {
+// stability: internal
 	pub fn compile_program(src string) !Result {
-		std_src := os.read_file('lib/std.lip') or {
-			return error('cannot read lib/std.lip: ${err.msg()}')
+		std_src := os.read_file('lib/std.blip') or {
+			return error('cannot read lib/std.blip: ${err.msg()}')
 		}
 		return compile(std_src + '\n' + src)
 	}
 }
 
 // compile turns blip source into a JavaScript module.
+// stability: internal
 pub fn compile(src string) !Result {
 	return compile_with_base(src, '')
 }
@@ -127,14 +130,16 @@ pub fn compile(src string) !Result {
 // compile_file compiles one file, resolving `require` relative to its own
 // directory, the way `blip run file` does.
 $if wasm32 {
+// stability: internal
 	pub fn compile_file(path string) !Result {
 		return error('not available in wasm build')
 	}
 } $else {
+// stability: internal
 	pub fn compile_file(path string) !Result {
 		src := os.read_file(path) or { return error('cannot read ${path}: ${err.msg()}') }
-		std_src := os.read_file('lib/std.lip') or {
-			return error('cannot read lib/std.lip: ${err.msg()}')
+		std_src := os.read_file('lib/std.blip') or {
+			return error('cannot read lib/std.blip: ${err.msg()}')
 		}
 		return compile_with_base(std_src + '\n' + src, os.dir(path))
 	}
@@ -181,7 +186,7 @@ fn (e &Emitter) local_js(name string) ?string {
 // max_depth bounds how deep the emitter will recurse into an AST before it
 // refuses the program.
 //
-// Without a bound, a real example -- `examples/01_basics.lip`, 153 lines --
+// Without a bound, a real example -- `examples/01_basics.blip`, 153 lines --
 // overflows the native stack and dies with `V panic: stack overflow`, exit code
 // 0xC00000FD. That is unrecoverable: no error is returned, nothing is explained,
 // and the caller gets a dead process. A limit turns the same program into a
@@ -260,12 +265,24 @@ fn (mut e Emitter) remember(id reader.NodeId) {
 	if head.tag != .sym {
 		return
 	}
-	if head.value != 'define' && head.value != 'def' && head.value != 'define/contract' {
+	if head.value != 'def' && head.value != 'define/contract' {
 		return
 	}
 	sig := e.node(kids[1])
 	if sig.tag == .sym {
 		e.top[sig.value] = true
+		return
+	}
+	// A function definition binds its head name: `(def (f x) ...)` makes `f`
+	// a name calls resolve to. Recording only value defines meant every
+	// function call routed through prim_names, so a program definition of a
+	// runtime-named function (a std combinator, or any shadowing) called the
+	// runtime instead -- while the machine called the definition.
+	if sig.tag == .list {
+		inner := e.kids(kids[1])
+		if inner.len > 0 && e.node(inner[0]).tag == .sym {
+			e.top[e.node(inner[0]).value] = true
+		}
 	}
 }
 
@@ -339,8 +356,12 @@ fn (mut e Emitter) special(name string, id reader.NodeId, kids []reader.NodeId) 
 		e.require_form(kids)
 		return true
 	}
-	if name == 'define' || name == 'def' {
+	if name == 'def' {
 		e.emit_define(kids)
+		return true
+	}
+	if name == 'define' {
+		e.refuse('`define` was removed in v2; use `def`')
 		return true
 	}
 	if name == 'define/contract' {
@@ -351,7 +372,11 @@ fn (mut e Emitter) special(name string, id reader.NodeId, kids []reader.NodeId) 
 		e.refuse('define/contract')
 		return true
 	}
-	if name == 'lambda' || name == 'fn' || name == 'λ' {
+	if name == 'lambda' || name == 'λ' {
+		e.refuse('`lambda` was removed in v2; use `(fn [x] body)`')
+		return true
+	}
+	if name == 'fn' {
 		e.named_function('', e.kids(kids[1]), kids[2..])
 		return true
 	}
@@ -359,10 +384,14 @@ fn (mut e Emitter) special(name string, id reader.NodeId, kids []reader.NodeId) 
 		e.emit_if(kids)
 		return true
 	}
-	if name == 'begin' || name == 'do' {
+	if name == 'begin' {
 		for k in kids[1..] {
 			e.stmt(k)
 		}
+		return true
+	}
+	if name == 'do' {
+		e.refuse('`do` was removed in v2; use `begin`')
 		return true
 	}
 	if name == 'let' || name == 'let*' || name == 'letrec' {
@@ -374,11 +403,19 @@ fn (mut e Emitter) special(name string, id reader.NodeId, kids []reader.NodeId) 
 	// is what the statement path did -- produced `cond([...], [else, null])`,
 	// which is not JavaScript and not an error either: the file failed to parse
 	// at `else`, far from the form that caused it.
-	for derived in ['cond', 'when', 'unless', 'and', 'or', 'case'] {
+	for derived in ['cond', 'unless', 'and', 'or'] {
 		if name == derived {
 			e.emit('${e.value(id)};')
 			return true
 		}
+	}
+	if name == 'when' {
+		e.refuse('`when` was removed in v2; use `(if c (begin body...))`')
+		return true
+	}
+	if name == 'case' {
+		e.refuse('`case` was removed in v2; use `match` with literal patterns')
+		return true
 	}
 	// `->` and `->>` in statement position are the same expression followed by
 	// a semicolon. Without this a top-level threading form fell to the ordinary
@@ -520,17 +557,17 @@ const unsupported_forms = ['loop', 'dotimes', 'struct', 'as->', 'cond->', 'impor
 
 fn (mut e Emitter) emit_define(kids []reader.NodeId) {
 	if kids.len < 3 {
-		e.refuse('define')
+		e.refuse('def')
 		return
 	}
 	sig := e.node(kids[1])
 	if sig.tag == .list {
 		inner := e.kids(kids[1])
 		if inner.len == 0 || e.node(inner[0]).tag != .sym {
-			e.refuse('define')
+			e.refuse('def')
 			return
 		}
-		// (define (name p1 p2 ...) body...). The signature's head is the name;
+		// (def (name p1 p2 ...) body...). The signature's head is the name;
 		// everything after it is parameters. A known type name in first body
 		// position with more forms after it is the erased return annotation
 		// (same rule as the machine); it is skipped, not emitted.
@@ -542,14 +579,16 @@ fn (mut e Emitter) emit_define(kids []reader.NodeId) {
 		return
 	}
 	if sig.tag == .sym {
-		// `let`, not `const`. `(define s 0)` followed by `(set! s ...)` is
+		// `let`, not `const`. `(def s 0)` followed by `(set! s ...)` is
 		// ordinary blip, and JavaScript throws on an assignment to a `const`.
 		// The mangling matches every other use of the name, so a definition and a
 		// `set!` cannot disagree.
-		e.emit('var ${e.mangle_name(sig.value)} = ${e.value(kids[2])};')
+		js := e.mangle_name(sig.value)
+		e.claim_name(sig.value, js)
+		e.emit('var ${js} = ${e.value(kids[2])};')
 		return
 	}
-	e.refuse('define')
+	e.refuse('def')
 }
 
 // named_function emits a JS function from a name, a parameter node list and a
@@ -559,7 +598,7 @@ fn (mut e Emitter) named_function(name string, params []reader.NodeId, body []re
 	mut ps := []string{}
 	mut param_names := []string{}
 	// A parameter that is a PATTERN destructures on entry rather than being
-	// refused: `(define (dist (struct Point x: px y: py)) ...)`. The JavaScript
+	// refused: `(def (dist (struct Point x: px y: py)) ...)`. The JavaScript
 	// parameters stay plain, and the destructuring is emitted as a statement at
 	// the top of the body -- which is safe here because a function body is a
 	// statement position.
@@ -614,6 +653,32 @@ fn (mut e Emitter) named_function(name string, params []reader.NodeId, body []re
 			pi++
 			continue
 		}
+		if d.tag == .sym && d.value == '.' {
+			// A rest parameter, `(f a . r)`: the dot must introduce the LAST
+			// parameter, exactly the machine's rule (parse_params). JavaScript
+			// spells it `...r`, and a bare array reads as a blip list, so the
+			// body sees the same value on both engines. Anything else dotted
+			// is refused rather than miscompiled: the old code emitted the dot
+			// as a parameter name, which is not valid JavaScript.
+			if pi + 2 != params.len {
+				e.refuse('dotted rest parameter')
+				return
+			}
+			rest := e.node(params[pi + 1])
+			if rest.tag != .sym {
+				e.refuse('dotted rest parameter')
+				return
+			}
+			if kwargs.len > 0 {
+				e.refuse('rest parameter with keywords')
+				return
+			}
+			ps << '...${e.mangle_name(rest.value)}'
+			param_names << rest.value
+			arg++
+			pi++
+			continue
+		}
 		if d.tag == .sym {
 			ps << e.mangle_name(d.value)
 			param_names << d.value
@@ -650,6 +715,7 @@ fn (mut e Emitter) named_function(name string, params []reader.NodeId, body []re
 	// was mangled -- a ReferenceError, and a worse one than a visible difference
 	// because the emitted file looks plausible.
 	js_name := e.mangle_name(name)
+	e.claim_name(name, js_name)
 	head := if js_name == '' { '' } else { ' ' + js_name }
 	e.emit('function${head}(${ps.join(', ')}) {')
 	e.depth++
@@ -762,7 +828,7 @@ fn (mut e Emitter) emit_let(kind string, kids []reader.NodeId) {
 	bindings := e.kids(kids[1])
 	mut body := kids[2..]
 	// `(let NAME VALUE body...)` is the same thing as `(let ([NAME VALUE])
-	// body...)`, and std.lip uses the short form everywhere -- every one of
+	// body...)`, and std.blip uses the short form everywhere -- every one of
 	// parse-in, lookup-sym, validate and connect is written that way. Reading
 	// kids[1] as a binding LIST took its children, which a symbol has none of,
 	// so the bindings were empty and the function body was emitted with nothing
@@ -1062,7 +1128,7 @@ fn (mut e Emitter) expression_form(name string, kids []reader.NodeId) ?string {
 		// quoted form as source produces.
 		return e.data(kids[1])
 	}
-	if (name == 'fn' || name == 'lambda' || name == 'λ') && kids.len >= 2 {
+	if name == 'fn' && kids.len >= 2 {
 		params := e.kids(kids[1])
 		mut ps := []string{}
 		for p in params {
@@ -1107,7 +1173,7 @@ fn (mut e Emitter) expression_form(name string, kids []reader.NodeId) ?string {
 		bindings := e.kids(kids[1])
 		mut names := []string{}
 		mut vals := []string{}
-		// `(let NAME VALUE body...)`, the short form std.lip is written in. The
+		// `(let NAME VALUE body...)`, the short form std.blip is written in. The
 		// bindings slot holds a symbol, whose children are none, so this reached
 		// the pair loop with nothing and bound nothing.
 		if e.node(kids[1]).tag == .sym && kids.len >= 4 {
@@ -1182,14 +1248,19 @@ fn (mut e Emitter) expression_form(name string, kids []reader.NodeId) ?string {
 		}
 		return '(${cond} ? ${then} : ${other})'
 	}
-	if name == 'case' && kids.len >= 2 {
-		return e.case_expr(kids)
+	if name == 'case' {
+		e.refuse('`case` was removed in v2; use `match` with literal patterns')
+		return 'null'
 	}
-	if name == 'begin' || name == 'do' {
+	if name == 'begin' {
 		if kids.len <= 1 {
 			return 'null'
 		}
 		return '(${e.seq_values(kids[1..]).join(', ')})'
+	}
+	if name == 'do' {
+		e.refuse('`do` was removed in v2; use `begin`')
+		return 'null'
 	}
 	// defined? probes whether a name is bound. The compiler does NOT evaluate
 	// the name -- this is the whole point of the form -- so it compiles the name
@@ -1204,9 +1275,9 @@ fn (mut e Emitter) expression_form(name string, kids []reader.NodeId) ?string {
 	if name == 'cond' {
 		return e.cond_expr(kids)
 	}
-	if name == 'when' && kids.len >= 2 {
-		body := e.seq_values(kids[2..]).join(', ')
-		return '(blip_truthy(${e.test_of(kids[1])}) ? (${body}) : null)'
+	if name == 'when' {
+		e.refuse('`when` was removed in v2; use `(if c (begin body...))`')
+		return 'null'
 	}
 	if name == 'unless' && kids.len >= 2 {
 		body := e.seq_values(kids[2..]).join(', ')
@@ -1760,6 +1831,30 @@ fn (mut e Emitter) application(id reader.NodeId, kids []reader.NodeId) string {
 			e.refuse(head.value)
 			return 'null'
 		}
+		// Removed prims (v2 roadmap A2): refuse with the migration, not as
+		// an unknown call. `keep` duplicated `filter`; `first`/`rest`
+		// duplicated `car`/`cdr`.
+		if head.value == 'first' || head.value == 'rest' || head.value == 'keep' {
+			removed := if head.value == 'first' {
+				'`first` was removed in v2; use `car`'
+			} else if head.value == 'rest' {
+				'`rest` was removed in v2; use `cdr`'
+			} else {
+				'`keep` was removed in v2; use `filter`'
+			}
+			e.refuse(removed)
+			return 'null'
+		}
+		// Fibers (roadmap B4) are machine-only: suspending needs the
+		// CEK stack, which the emitted code does not have. Emitting a
+		// call would produce `blip.spawn(...)` -- undefined at run
+		// time -- so refuse loudly instead. (`yield` was already refused
+		// through unsupported_forms; this covers the fiber builtins.)
+		if head.value == 'spawn' || head.value == 'resume' || head.value == 'fiber-status'
+			|| head.value == 'fiber-done?' {
+			e.refuse('fibers run on the machine only (blip run); node output cannot suspend')
+			return 'null'
+		}
 	}
 	callee := if head.tag == .sym { e.callable(head.value) } else { e.value(kids[0]) }
 	// An argument's value is CONSUMED by the call, so it is never in tail
@@ -1789,7 +1884,15 @@ fn (mut e Emitter) application(id reader.NodeId, kids []reader.NodeId) string {
 			kwparts << json_str(d.value)
 			continue
 		}
-		v := e.value(a)
+		mut v := e.value(a)
+		// An argument is a STRICT position: the call consumes the value, so a
+		// thunk left behind by a branch-form (if/cond/use/match with calls in
+		// its branches) must be driven here, not handed to the callee as an
+		// object. Calls arrive already tramp'd (tail = 0 above); bare closures
+		// and plain values pass through `tramp` untouched, so wrapping every
+		// argument is safe. Without this `(error (if c "a" (car xs)))` gave
+		// node "[object Object]" where the machine gave the string.
+		v = 'tramp(${v})'
 		if in_kwargs && d.tag != .kw {
 			kwparts[kwparts.len - 1] = kwparts[kwparts.len - 1] + ': ' + v
 			continue
@@ -1950,7 +2053,7 @@ fn (mut e Emitter) stmt(id reader.NodeId) {
 // A hyphenated, question-marked or bang-ed name is not a JavaScript identifier,
 // so it used to be refused -- which threw away most of any real program:
 // `count-down`, `even?`, `odd?`, `not-tail` and `via-cond` are five of the
-// refusals `examples/01_basics.lip` produces before reaching anything else.
+// refusals `examples/01_basics.blip` produces before reaching anything else.
 //
 // It is now MANGLED instead, and mangled in exactly one place so a definition
 // and a use of the same name always agree. The mapping is `-` to `_`, `?` to

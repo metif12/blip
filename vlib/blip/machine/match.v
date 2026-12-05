@@ -156,6 +156,7 @@ fn datum_literal(d &reader.Datum) blip.Value {
 		.nil { return blip.nil_value() }
 		.bool { return blip.boolean(d.i != 0) }
 		.int { return blip.integer(d.i) }
+		.rat { return blip.rational(d.i, d.den) }
 		.float { return blip.float(d.f) }
 		.char { return blip.rune(u32(d.i)) }
 		.str { return blip.string(d.value) }
@@ -532,6 +533,7 @@ fn (m &Machine) is_capturing_tail(n blip.NodeId) bool {
 // pattern_predicate is the set of names a list pattern may use as a test. It is a
 // list rather than "anything bound to a primitive" so that `match` cannot change
 // meaning because someone defined a function named `list` or `vector`.
+// stability: internal
 pub fn pattern_predicate(name string) bool {
 	return name in [
 		'<',

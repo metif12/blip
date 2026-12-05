@@ -60,9 +60,18 @@ fn (m &Machine) is_macro_form(v blip.Value) bool {
 	return found.tag == .closure && m.is_macro_closure(found)
 }
 
-// is_macro_closure asks whether a closure was made by defmacro. It is recorded as
-// a name in a set rather than guessed from, because a guess would expand every
-// procedure that happens to take a form.
+// remove_macro drops a name from the macro set. Used when a macro name is
+// rebound to a non-macro value, so a stale entry cannot force expansion of
+// an ordinary function.
+fn (mut m Machine) remove_macro(name string) {
+	mut out := []string{}
+	for n in m.macros {
+		if n != name {
+			out << n
+		}
+	}
+	m.macros = out
+}
 fn (m &Machine) is_macro_closure(v blip.Value) bool {
 	if v.tag != .closure {
 		return false
@@ -125,6 +134,7 @@ fn (mut m Machine) macex(n blip.NodeId) !blip.Value {
 // primitive that takes a machine cannot be expressed in the prims table at all.
 // The definitions land in the current frame, so `(define (f p) (point-x p))` can
 // see `point-x` -- a struct you cannot name from another function is not a type.
+// stability: stable
 pub fn (mut m Machine) datum_to_value(id blip.NodeId) !blip.Value {
 	mut built := map[blip.NodeId]blip.Value{}
 	mut work := []Frame{}
@@ -160,6 +170,7 @@ fn (mut m Machine) assemble(id blip.NodeId, kids []blip.NodeId, built map[blip.N
 		.nil { return blip.nil_value() }
 		.bool { return blip.boolean(d.i != 0) }
 		.int { return blip.integer(d.i) }
+		.rat { return blip.rational(d.i, d.den) }
 		.float { return blip.float(d.f) }
 		.char { return blip.rune(u32(d.i)) }
 		.str { return blip.string(d.value) }
@@ -213,15 +224,19 @@ fn (mut m Machine) assemble(id blip.NodeId, kids []blip.NodeId, built map[blip.N
 		}
 		.table {
 			mut mm := map[string]blip.Value{}
+			mut order := []string{}
 			mut i := 0
 			for i + 1 < kids.len {
 				k := built[kids[i]].as_string() or {
 					return error('quoted table keys must be strings, got ${printer.write(built[kids[i]])}')
 				}
+				if k !in mm {
+					order << k
+				}
 				mm[k] = built[kids[i + 1]] or { blip.nil_value() }
 				i += 2
 			}
-			return blip.table(mm)
+			return blip.table_ordered(mm, order)
 		}
 		.array {
 			mut items := []blip.Value{}
@@ -240,15 +255,19 @@ fn (mut m Machine) assemble(id blip.NodeId, kids []blip.NodeId, built map[blip.N
 		}
 		.buffer {
 			mut mm := map[string]blip.Value{}
+			mut order := []string{}
 			mut i := 0
 			for i + 1 < kids.len {
 				k := built[kids[i]].as_string() or {
 					return error('quoted table keys must be strings, got ${printer.write(built[kids[i]])}')
 				}
+				if k !in mm {
+					order << k
+				}
 				mm[k] = built[kids[i + 1]] or { blip.nil_value() }
 				i += 2
 			}
-			return blip.buffer(mm)
+			return blip.buffer_ordered(mm, order)
 		}
 		else { return blip.nil_value() }
 	}
@@ -262,6 +281,7 @@ fn (mut m Machine) assemble(id blip.NodeId, kids []blip.NodeId, built map[blip.N
 // control state. Without the restore, evaluating an unquote would throw away the
 // continuation frames of the form that contained it, and the macro expansion would
 // return into the wrong place.
+// stability: internal
 pub fn (mut m Machine) quasi_to_value(id blip.NodeId) !blip.Value {
 	d := m.arena.node(id)
 	if d.tag == .unquote || d.tag == .unquote_splice {
@@ -279,7 +299,18 @@ pub fn (mut m Machine) quasi_to_value(id blip.NodeId) !blip.Value {
 		m.kstack = []blip.Kont{}
 		m.ctl = .eval_form
 		m.form = inner
-		out := m.drive() or { blip.nil_value() }
+		// A V-stack boundary like call_value: `yield` across it would
+		// abandon this frame on resume, and a budget must wait for open
+		// code for the same reason.
+		m.vdepth++
+		out := m.drive() or {
+			if m.current_fiber >= 0 {
+				m.vdepth--
+				return err
+			}
+			blip.nil_value()
+		}
+		m.vdepth--
 		m.kstack = saved_k
 		m.ctl = saved_ctl
 		m.form = saved_form
@@ -296,6 +327,7 @@ pub fn (mut m Machine) quasi_to_value(id blip.NodeId) !blip.Value {
 // Status: pure shapes + table/buffer/struct implemented; closure/primitive
 // remain refused (they are not data literals). The returned node carries the
 // value's origin, so expansion does not launder source spans.
+// stability: stable
 pub fn (mut m Machine) value_to_datum(v blip.Value) !blip.NodeId {
 	id := m.value_to_datum_inner(v)!
 	m.arena.nodes[int(id)].origin = v.origin

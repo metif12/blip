@@ -14,8 +14,8 @@ The language is designed so ordinary programs are written **without macros** —
 
 ## Not yet
 
-Full fiber suspension (parking and resuming continuations) and the WASM backend. Both are tracked in the roadmap with their gates; see [status](status.html).
+The WASM backend — running blip programs in the browser without a server. Fibers already suspend and resume with step budgets; see [status](status.html) and [benchmarks](benchmarks.html).
 
 ## Source
 
-The source is at [github.com/metif12/blip](https://github.com/metif12/blip). The tour, the CLI reference, and the embedding guide are the fastest way in.
+The source is at [github.com/metif12/blip](https://github.com/metif12/blip). The [tour](tour.html), the [CLI reference](cli.html), and the [embedding guide](embedding.html) are the fastest way in.

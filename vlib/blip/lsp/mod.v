@@ -7,6 +7,7 @@ $if !wasm32 {
 }
 
 import blip.reader
+import blip.machine
 import blip.prims
 import blip.printer
 import strings
@@ -140,6 +141,7 @@ mut:
 	current_raw_id      string
 }
 
+// stability: internal
 pub fn new_test_server() Server {
 	return Server{
 		open_files:     map[string]string{}
@@ -147,6 +149,7 @@ pub fn new_test_server() Server {
 	}
 }
 
+// stability: internal
 pub fn diagnose(src string) []LspDiagnostic {
 	res := reader.read_all(src)
 	mut out := []LspDiagnostic{}
@@ -169,9 +172,33 @@ pub fn diagnose(src string) []LspDiagnostic {
 			source:   'blip'
 		}
 	}
+	// The static checker agrees with the CLI: `blip check` and the editor
+	// report the same mismatches, so a file the LSP calls clean passes the
+	// gate. check_text yields nothing on a broken file (the reader owns
+	// that diagnostic), and warnings map to LSP 2, errors to 1.
+	for cd in machine.check_text(src, false) {
+		line := if cd.line - 1 > 0 { cd.line - 1 } else { 0 }
+		ch := if cd.col - 1 > 0 { cd.col - 1 } else { 0 }
+		out << LspDiagnostic{
+			range:    Range{
+				start: Position{
+					line:      line
+					character: ch
+				}
+				end:   Position{
+					line:      line
+					character: ch + 1
+				}
+			}
+			message:  cd.msg
+			severity: if cd.severity == 'warning' { 2 } else { 1 }
+			source:   'blip'
+		}
+	}
 	return out
 }
 
+// stability: internal
 pub fn (mut s Server) captured() []string {
 	return s.captured_output
 }
@@ -216,6 +243,7 @@ fn (mut s Server) publish(uri string, diags []LspDiagnostic) {
 	s.send_framed(sb)
 }
 
+// stability: internal
 pub fn (mut s Server) handle(content string) bool {
 	msg := json2.decode[Incoming](content) or { return false }
 	method := msg.method
@@ -846,6 +874,7 @@ fn read_request(mut r StdinReader) ?string {
 	return r.read_exact(length)
 }
 
+// stability: internal
 pub fn serve() {
 	mut s := Server{
 		open_files: map[string]string{}

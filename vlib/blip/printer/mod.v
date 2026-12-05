@@ -40,6 +40,10 @@ fn write_value(v blip.Value, active []u64, seen map[u64]int, depth int) string {
 		.integer {
 			return strconv.format_int(v.as_int() or { panic('unreachable: integer arm') }, 10)
 		}
+		.rat {
+			r := v.as_rational() or { panic('unreachable: rational arm') }
+			return '${r.n}/${r.d}'
+		}
 		.rune {
 			return char_literal(i32(v.i))
 		}
@@ -167,9 +171,9 @@ fn write_table(v blip.Value, active []u64, seen map[u64]int, depth int) string {
 
 fn write_table_body(v blip.Value, active []u64, seen map[u64]int, depth int) string {
 	mut keys := (v.as_table() or { panic('unreachable: table/buffer arm') }).keys()
-	// Sorted so that printing is deterministic: a table whose iteration order
-	// varied between runs would make every error message unreproducible.
-	keys.sort()
+	// Insertion order, which is deterministic (construction order): a table
+	// prints the way it was built. `sort-table` in the std is the explicit
+	// sort for callers that want alphabetical.
 	mut parts := []string{}
 	for k in keys {
 		parts << ':' + k + ' ' + write_value((v.as_table() or {
@@ -189,6 +193,7 @@ fn write_table_body(v blip.Value, active []u64, seen map[u64]int, depth int) str
 }
 
 // write is the entry point for runtime values.
+// stability: stable
 pub fn write(v blip.Value) string {
 	return write_value(v, []u64{}, map[u64]int{}, 0)
 }
@@ -222,6 +227,7 @@ fn char_literal(cp i32) string {
 
 // ------------------------------------------------------------------ strings
 
+// stability: internal
 pub fn quote_string(s string) string {
 	// Byte constants rather than match arms on locals, because V match arms
 	// require compile-time-constant patterns.
@@ -261,6 +267,7 @@ pub fn quote_string(s string) string {
 
 // write_datum renders a parsed form back to source. Round-tripping is the
 // property worth testing: read(write(x)) must equal x.
+// stability: stable
 pub fn write_datum(a &reader.Arena, id reader.NodeId) string {
 	d := a.node(id)
 	match d.tag {
@@ -276,6 +283,7 @@ pub fn write_datum(a &reader.Arena, id reader.NodeId) string {
 		.list { return wrap('(', a, id) }
 		.vector { return wrap('[', a, id) }
 		.table { return wrap('{', a, id) }
+		.buffer { return wrap('@{', a, id) }
 		.array { return wrap('@[', a, id) }
 		.bytes { return wrap('#(', a, id) }
 		.quoted { return wrap1("'", a, id) }
@@ -325,6 +333,7 @@ fn close_for(open string) string {
 		'(' { ')' }
 		'[' { ']' }
 		'{' { '}' }
+		'@{' { '}' }
 		'@[' { ']' }
 		'#(' { ')' }
 		else { ')' }
@@ -336,6 +345,7 @@ fn close_for(open string) string {
 // pp_form pretty-prints one datum, breaking a long list across lines at the
 // 80-column budget. This is the single implementation behind `blip fmt` and
 // the LSP hover/completion rendering; both used to carry their own copy.
+// stability: internal
 pub fn pp_form(a &reader.Arena, id reader.NodeId, depth int) string {
 	d := a.node(id)
 	match d.tag {
@@ -411,6 +421,16 @@ pub fn pp_form(a &reader.Arena, id reader.NodeId, depth int) string {
 				ki += 2
 			}
 			return '{' + parts.join(' ') + '}'
+		}
+		.buffer {
+			kids := a.kids_view(id)
+			mut parts := []string{}
+			mut ki := 0
+			for ki < kids.len {
+				parts << pp_form(a, kids[ki], depth + 1) + ' ' + pp_form(a, kids[ki + 1], depth + 1)
+				ki += 2
+			}
+			return '@{' + parts.join(' ') + '}'
 		}
 		.array {
 			kids := a.kids_view(id)

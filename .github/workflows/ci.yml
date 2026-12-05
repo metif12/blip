@@ -130,6 +130,8 @@ jobs:
           v -cc gcc -path 'vlib|@vlib' -o embed_api tests/embed_api.v
           v -cc gcc -path 'vlib|@vlib' -o provenance tests/provenance.v
           v -cc gcc -path 'vlib|@vlib' -o contracts tests/contracts.v
+          v -cc gcc -path 'vlib|@vlib' -o pkg_cli tests/pkg_cli.v
+          v -cc gcc -path 'vlib|@vlib' -o project tests/project.v
 
       # These runners print results and do not set an exit code yet, so the
       # output is checked rather than the status. That is listed as a known gap
@@ -159,13 +161,15 @@ jobs:
           ./embed_api      | tee -a out.txt
           ./provenance     | tee -a out.txt
           ./contracts      | tee -a out.txt
+          ./pkg_cli        | tee -a out.txt
+          ./project        | tee -a out.txt
           if grep -qE '^FAIL|panic' out.txt; then
             echo "::error::a check failed or the machine panicked"
             exit 1
           fi
 
       - name: Every example parses
-        run: ./reader_probe examples/*.lip
+        run: ./reader_probe examples/*.blip
 
   # Three images, one per toolchain, each fetching the stock V 0.5.2 release
   # archive. That download is the slow part, so it is a separate job that
@@ -201,13 +205,13 @@ jobs:
           done
 
       # The prelude must ship. std_path() finds it beside the binary, and the
-      # Dockerfiles copy it to /usr/local/lib/std.lip, so a program that uses
+      # Dockerfiles copy it to /usr/local/lib/std.blip, so a program that uses
       # the standard library has to run inside the image.
       - name: The image runs a real program
         run: |
           set -e
-          printf '(print (+ 1 2))\n(print (string-upcase "ok"))\n' > prog.lip
-          docker run --rm --entrypoint blip -v "$PWD/prog.lip:/w/prog.lip" \
-            blip:alpine run /w/prog.lip | tee alpine-run.txt
+          printf '(print (+ 1 2))\n(print (string-upcase "ok"))\n' > prog.blip
+          docker run --rm --entrypoint blip -v "$PWD/prog.blip:/w/prog.blip" \
+            blip:alpine run /w/prog.blip | tee alpine-run.txt
           grep -q 3 alpine-run.txt
           grep -q OK alpine-run.txt

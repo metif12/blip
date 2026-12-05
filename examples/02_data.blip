@@ -1,0 +1,136 @@
+;; examples/02_data.blip
+;; Data: what a value can be, and how it prints.
+;;
+;; The brackets tell you the type. No predicate is needed to know what you have,
+;; and the @ prefix makes mutability visible without a type annotation.
+
+;; --- lists: the universal sequence ---
+'(1 2 3)                    ; cons cells
+(list 1 2 3)                ;=> (1 2 3)
+(list)                      ;=> ()
+
+(car '(1 2 3))              ;=> 1
+(cdr '(1 2 3))              ;=> (2 3)
+(cons 0 '(1))               ;=> (0 1)
+(null? '())                 ;=> #t
+(length '(1 2 3))           ;=> 3
+(reverse '(1 2 3))          ;=> (3 2 1)
+(append '(1) '(2 3))        ;=> (1 2 3)
+
+;; lists are immutable sequences; there is no push! on them
+
+;; --- vectors: dense, indexable, immutable ---
+[1 2 3]
+(vector-ref [10 20 30] 1)   ;=> 20
+(vector-length [1 2 3])     ;=> 3
+(vector-append [1] [2])     ;=> [1 2]
+;; `->` puts the value FIRST and `->>` puts it LAST. This line used to thread the
+;; vector through a BARE `vector-map`, which has nowhere to put a first argument;
+;; it needed `->>` and a written call. The two forms are not interchangeable, and
+;; writing the bare symbol was the mistake.
+(->> [1 2 3] (vector-map (fn [x] (* x 10))) vector-rev)  ;=> [30 20 10]
+
+;; --- tables: immutable hash maps, keyed by keyword ---
+{:name "ada" :born 1815}
+(get {:a 1} :a)             ;=> 1
+(get {:a 1} :missing)       ;=> nil      absent is nil, not an error
+(get {:a 1} :missing "def")   ;=> "def"    with a default
+(put {:a 1} :b 2)           ;=> {:a 1 :b 2}
+(remove {:a 1} :a)          ;=> {}
+(has-key? {:a 1} :a)        ;=> #t
+(-> {:a 1 :b 2} table-keys sort)  ;=> (:a :b)
+
+;; --- arrays: dense, mutable. The @ says so. ---
+@(1 2 3)
+(def arr @(1 2 3))
+(array-set! arr 0 99)       ; returns nothing; mutates in place
+(array-ref arr 0)           ;=> 99
+(array-push! arr 4)         ;; => arr, now length 4
+(array-length arr)          ;=> 4
+;; array-append! is the wrapper array-push! wants: push EVERY element of the
+;; second array, in order, and get the first array back.
+(array-append! arr [5 6])
+(array-length arr)          ;=> 6
+(assert (= arr @[99 2 3 4 5 6]) "array-append! pushed every element, in order")
+
+;; --- buffers: mutable hash map ---
+(def buf @{:count 0})
+(put! buf :count (+ (get buf :count) 1))   ;; => nothing
+(get buf :count)                          ;=> 1
+
+;; --- every collection is callable ---
+;; A table or struct used in function position looks up a key. This is the one
+;; rule that deletes the most noise:
+(get {:a 1} :a)         ; ordinary
+(:a {:a 1})             ; same thing, shorter
+(:missing {:a 1})       ;=> nil
+
+;; --- tables: paths, merges, and subsets ---
+(get-in {:a {:b 42}} [:a :b])     ;=> 42
+(get-in {:a {:b 42}} '(:a :b))    ;=> 42
+(get-in {:a 1} [:missing])        ;=> nil
+(get-in {:a 1} [:a :b])           ;=> nil
+(merge {:a 1} {:b 2})             ;=> {:a 1 :b 2}
+(merge {:a 1} {:a 2 :b 3})        ;=> {:a 2 :b 3}
+(merge {:a 1} {:b 2} {:c 3})      ;=> {:a 1 :b 2 :c 3}
+(merge)                           ;=> {}
+(select-keys {:a 1 :b 2 :c 3} [:a :c])  ;=> {:a 1 :c 3}
+(select-keys {:a 1} [:missing])         ;=> {}
+(vals {:b 2 :a 1})                ;=> (2 1)
+(sort-table {:b 2 :a 1})          ;=> {:a 1 :b 2}
+
+;; defaults over merged configuration: later layers win.
+(def defaults {:host "localhost" :port 8080})
+(def overrides {:port 9000})
+(get-in (merge defaults overrides) [:port])  ;=> 9000
+
+;; --- strings ---
+(string-append "foo" "bar")     ;=> "foobar"
+(string-length "hello")         ;=> 5
+(string-split "a,b,c" ",")      ;=> ("a" "b" "c")
+(string-trim "  x  ")           ;=> "x"
+(string-downcase "ABC")         ;=> "abc"
+(string-upcase "abc")           ;=> "ABC"
+(string-index-of "hello" 'l)    ;=> 2
+(string? "x")                  ;=> #t
+(string->number "42")           ;=> 42
+(number->string 42)             ;=> "42"
+(format "~a and ~a" 1 "two")    ;=> "1 and two"
+(string-join '("a" "b" "c") ", ")  ;=> "a, b, c"
+(string-join '("a" "b" "c"))       ;=> "abc"
+(string-start-with? "hello" "he")  ;=> #t
+(string-start-with? "hello" "lo")  ;=> #f
+(string-ends-with? "hello" "lo")   ;=> #t
+(string-ends-with? "hello" "he")   ;=> #f
+;; Padding is whitespace, which `;=>` cannot spell (it splits an expectation
+;; on runs of whitespace), so these assert instead of annotating:
+(assert (equal? (pad "x" 3) "x  ") "pad pads on the right")
+(assert (equal? (pad "toolong" 3) "toolong") "pad never truncates")
+(assert (equal? (pad-left "x" 3) "  x") "pad-left pads on the left")
+(assert (equal? (pad-left "42" 4) "  42") "width counts the value")
+
+;; aligned columns read because every cell is the same width:
+(def (show-table rows)
+  (map (fn [r] (string-append (pad (car r) 7) (car (cdr r)))) rows))
+
+(show-table '(("ada" "1815") ("grace" "1843")))
+;=> ("ada    1815" "grace  1843")
+
+;; --- predicates ---
+(integer? 1)   (float? 1.0)   (number? 1)
+(string? "")   (symbol? 'a)   (keyword? :a)
+(list? '())    (vector? [])    (table? {})     (array? @[])
+(zero? 0)      (positive? 1)  (negative? -1)
+(even? 2)      (odd? 3)
+
+;; --- equality: = is value equality on contents ---
+(= '(1 2) '(1 2))       ;=> #t    not identity
+(= [1 2] [1 2])         ;=> #t
+(= {:a 1} {:a 1})       ;=> #t
+(eq? 'a 'a)             ;=> #t    identity, for symbols
+
+;; print shows structure, so a wrong value is visible immediately
+(println '(1 "two" :three))
+(println [1 2 3])
+(println {:a 1 :b [2 3]})
+(println "data ok")

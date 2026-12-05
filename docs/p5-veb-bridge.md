@@ -69,8 +69,8 @@ bridge function for that path.
 2. `veb_to_value` / `value_to_veb` in machine/veb_bridge.v.
 3. `veb-route` primitive + a parked machine.
 4. A tiny V server example that routes one request through blip. (Done:
-   `programs/veb_server.v` routes seven pages through blip handlers.)
-5. The site itself served by blip handlers (replaces the static `build.lip`
+   `programs/veb_server.v` routes twenty pages through blip handlers.)
+5. The site itself served by blip handlers (replaces the static `build.blip`
    output for dynamic content).
 
 ## Gate

@@ -10,13 +10,21 @@ import blip.machine
 import blip.reader
 
 fn (mut e Emitter) callable(name string) string {
+	// A program definition shadows the runtime, exactly like the machine's
+	// environment shadows a primitive: `remember` collected every top-level
+	// `def`, so a std combinator (or any user function sharing a runtime
+	// name) calls the definition on both engines. Without this the machine
+	// ran the user's code and the emitter ran the runtime helper.
+	if name in e.top {
+		return e.mangle_name(name)
+	}
 	if name in prim_names {
 		return 'blip.${mangle(name)}'
 	}
 	// A hyphenated, question-marked or bang-ed name is not a JavaScript
 	// identifier, so it is mangled with the same rule `symbol` uses -- one rule,
 	// in one place, so a definition and a call always agree. Refusing it here
-	// used to throw away every name in 01_basics.lip that was not a bare word:
+	// used to throw away every name in 01_basics.blip that was not a bare word:
 	// count-down, even?, odd?, not-tail and via-cond, five of the eight forms
 	// the emitter reported for that file.
 	return e.mangle_name(name)
@@ -40,6 +48,8 @@ fn mangle(name string) string {
 		'<=' { return 'lte' }
 		'>=' { return 'gte' }
 		'print' { return 'print' }
+		'println' { return 'println' }
+		'display' { return 'display' }
 		'echo' { return 'echo' }
 		'apply' { return 'apply' }
 		'car' { return 'car' }
@@ -62,7 +72,6 @@ fn mangle(name string) string {
 		'|>' { return 'pipe' }
 		'map' { return 'map' }
 		'filter' { return 'filter' }
-		'keep' { return 'filter' }
 		'fold' { return 'fold' }
 		'for-each' { return 'for_each' }
 		'vector-map' { return 'vector_map' }
@@ -89,12 +98,32 @@ fn mangle(name string) string {
 		'remove' { return 'remove' }
 		'string-split' { return 'string_split' }
 		'string-trim' { return 'string_trim' }
+		'string-slice' { return 'string_slice' }
+		// `string-join`, `string-repeat` and the with-affixes were machine-only
+		// prims the backend did not route, so programs using them emitted calls
+		// to names nothing defined -- the same gap `drop` closed in D2.
+		'string-join' { return 'string_join' }
+		'string-repeat' { return 'string_repeat' }
+		'string-start-with?' { return 'string_start_with_q' }
+		'string-ends-with?' { return 'string_ends_with_q' }
 		'string-index-of' { return 'string_index_of' }
+		'rational?' { return 'rational_q' }
+		'module-paths' { return 'module_paths' }
+		'min' { return 'min' }
+		'max' { return 'max' }
 		'vector-append' { return 'vector_append' }
 		'array-push!' { return 'array_push_b' }
 		'array-set!' { return 'array_set_b' }
 		'put!' { return 'put_b' }
 		'take' { return 'take' }
+		// `drop` is the dual of `take`: the machine has always had it
+		// (prim_drop) but the backend did not, so a program using it emitted a
+		// call to a name nothing defined.
+		'drop' { return 'drop' }
+		// `now` is unix seconds as an integer. The machine reads the clock;
+		// the backend reads the date, floored -- the same number except
+		// across the single second the two calls happen to straddle.
+		'now' { return 'now' }
 		// The type predicates. Each maps to the tag check its prim does
 		// (tag_is in prims/mod.v), except where JavaScript cannot tell two
 		// blip types apart -- see the runtime note on int vs float.
@@ -147,8 +176,6 @@ fn mangle(name string) string {
 		// The prims the examples and the standard library actually reach for.
 		// There are 126 prims in vlib/blip/prims and 17 of these were unrouted,
 		// which is how a program emitted cleanly and then died on `sqrt`.
-		'first' { return 'first' }
-		'rest' { return 'rest' }
 		'last' { return 'last' }
 		'count' { return 'count' }
 		'list-ref' { return 'list_ref' }
@@ -187,6 +214,8 @@ const prim_names = {
 	'>=':                true
 	'=':                 true
 	'print':             true
+	'println':           true
+	'display':           true
 	'echo':              true
 	'apply':             true
 	'car':               true
@@ -206,8 +235,10 @@ const prim_names = {
 	'|>':                true
 	'map':               true
 	'filter':            true
-	'keep':              true
 	'fold':              true
+	'min':               true
+	'max':               true
+	'module-paths':      true
 	'for-each':          true
 	'vector-map':        true
 	'reverse':           true
@@ -227,12 +258,19 @@ const prim_names = {
 	'remove':            true
 	'string-split':      true
 	'string-trim':       true
+	'string-slice':      true
+	'string-join':       true
+	'string-repeat':     true
+	'string-start-with?': true
+	'string-ends-with?': true
 	'string-index-of':   true
 	'vector-append':     true
 	'array-push!':       true
 	'array-set!':        true
 	'put!':              true
 	'take':              true
+	'drop':              true
+	'now':               true
 	'array?':            true
 	'table?':            true
 	'float?':            true
@@ -241,6 +279,7 @@ const prim_names = {
 	'list?':             true
 	'negative?':         true
 	'number?':           true
+	'rational?':         true
 	'positive?':         true
 	'string?':           true
 	'symbol?':           true
@@ -269,8 +308,6 @@ const prim_names = {
 	'assert':            true
 	'any?':              true
 	'every?':            true
-	'first':             true
-	'rest':              true
 	'last':              true
 	'count':             true
 	'list-ref':          true
@@ -296,17 +333,27 @@ fn (mut e Emitter) mangle_name(s string) string {
 	if !needs_mangle(s) {
 		return s
 	}
-	mut out := s.replace('-', '_').replace('?', '_q').replace('!', '_b')
+	// `->` first: it contains `-`, and a general dash replacement would
+	// leave a bare `>` -- which is not a JavaScript identifier character.
+	// `row->table` is the threaded naming blip reads naturally.
+	mut out := s.replace('->', '_to_').replace('-', '_').replace('?', '_q').replace('!', '_b')
 	out = out.replace('*', '_star_').replace('#', '_hash_')
-	// A first mapping wins. If this identifier was already claimed by a
-	// DIFFERENT blip name, the program has a genuine collision, and it is
-	// recorded rather than silently compiled to whichever came first.
-	prev := e.mangled[out]
-	if prev != '' && prev != s {
-		e.collided[s] = out
-	}
-	e.mangled[out] = s
 	return out
+}
+
+// claim_name records a top-level definition's JavaScript identifier. Two
+// DIFFERENT blip names reaching one identifier is a genuine collision --
+// the module would run one definition as the other -- so the second claim
+// is recorded for the end-of-compile check, which turns it into a refusal.
+// Only definitions claim: parameters and locals live in their own scopes,
+// so a local that shadows a mangled top-level name is shadowing, not
+// colliding, and registering uses would cry wolf on every reference.
+fn (mut e Emitter) claim_name(blip_name string, js string) {
+	prev := e.mangled[js] or { '' }
+	if prev != '' && prev != blip_name {
+		e.collided[blip_name] = js
+	}
+	e.mangled[js] = blip_name
 }
 
 fn needs_mangle(s string) bool {
@@ -377,6 +424,11 @@ $if wasm32 {
 			for line in body {
 				e.out << line
 			}
+			// Modules as data: the machine appends each loaded path to its
+			// registry as it loads, and the emitted program does the same
+			// here, in load order, so `module-paths` agrees on both
+			// engines -- including mid-evaluation queries.
+			e.out << 'blip.note_module_loaded(${json_str(full)});'
 			k++
 		}
 	}
@@ -399,8 +451,15 @@ fn (mut e Emitter) symbol(s string) string {
 	// BEFORE the prim_names routing: `rest`, `first`, `last`, `count`, `string`,
 	// `symbol`, `vector` and `zero` are all primitives AND all ordinary names for
 	// someone to bind.
+	// A top-level definition shadows one too, for the same reason and in the
+	// same order the machine resolves it: environment (here: enclosing
+	// construct), then program definitions, then the runtime. `symbol` is the
+	// value-position half of this rule; `callable` is the call-position half.
 	if js := e.local_js(s) {
 		return js
+	}
+	if s in e.top {
+		return e.mangle_name(s)
 	}
 	if s in prim_names {
 		return 'blip.${mangle(s)}'

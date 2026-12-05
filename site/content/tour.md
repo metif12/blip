@@ -1,6 +1,6 @@
 # The tour
 
-blip is a Lisp: programs are S-expressions, evaluation is substitution plus a small set of special forms, and the standard library is ordinary blip. This page walks the whole language in order. Every snippet runs — paste it into the [playground](playground.html) or a `.lip` file and try it.
+blip is a Lisp: programs are S-expressions, evaluation is substitution plus a small set of special forms, and the standard library is ordinary blip. This page walks the whole language in order. Every snippet runs — paste it into the [playground](playground.html) or a `.blip` file and try it.
 
 ## Programs
 
@@ -34,14 +34,16 @@ Numbers are exact where it matters: integers, floats, and rationals like `1/3`. 
 
 Only `#f` is false. Everything else — `0`, `""`, the empty list — counts as true.
 
+The tower is minimal and explicit: `+`/`-`/`*` over integers and rationals stay exact (`(+ 1/3 1/6)` is `1/2`), a float anywhere contaminates to float, and `(/ 3 2)` is `1.5` while `(/ 4 2)` is `2` — integer division with an exact answer stays whole. Equality is representation-strict: `2` is not `2/1` and `1/2` is not `0.5`.
+
 ## Definitions and functions
 
-`define` is the whole ceremony. There is no `defn`, no `function` keyword.
+`def` is the whole ceremony. There is no `defn`, no `function` keyword.
 
 ```
-(define x 10)
-(define (add a b) (+ a b))
-(define (greet name) (format "Hello, ~a." name))
+(def x 10)
+(def (add a b) (+ a b))
+(def (greet name) (format "Hello, ~a." name))
 ```
 
 `fn` makes an anonymous function; `map`, `filter`, and `fold` take them the way you expect.
@@ -63,7 +65,7 @@ Arithmetic and comparison are variadic, and `=` compares by value, not identity.
 Tail calls reuse the frame, so recursion is a loop. A million deep returns.
 
 ```
-(define (count-down n acc)
+(def (count-down n acc)
   (if (= n 0)
       acc
       (count-down (- n 1) (+ acc 1))))
@@ -91,20 +93,26 @@ Bindings destructure, in `let` and in parameter position:
 
 ## Control flow
 
-`if` plus `when`/`unless` for one branch, `cond` for many, `case` for value dispatch. `and`/`or` return the deciding value, not a boolean.
+`if` plus `unless` for one branch, `cond` for many, `match` for value dispatch with destructuring. `and`/`or` return the deciding value, not a boolean.
 
 ```
-(when #t (print "when"))
-(unless #f (print "unless"))
+(if #t (begin (println "when")))
+(unless #f (println "unless"))
 
 (cond [(= 1 2) 'no]
       [(= 1 1) 'yes]
       [else 'unreachable])               ;=> yes
 
-(case 5
-  [(1 2 3) 'low]
-  [(4 5 6) 'mid']
-  [else 'high])                          ;=> mid
+;; `case` is gone in v2: literal-`match` dispatches on values the same way,
+;; with destructuring where `case` had only data.
+(match 5
+  [1 'low]
+  [2 'low]
+  [3 'low]
+  [4 'mid']
+  [5 'mid']
+  [6 'mid']
+  [_ 'high])                            ;=> mid
 
 (and 1 2 3)       ;=> 3
 (or #f #f 7)      ;=> 7
@@ -113,9 +121,9 @@ Bindings destructure, in `let` and in parameter position:
 `loop` is named-let recursion, `dotimes` counts from zero, `begin` sequences side effects.
 
 ```
-(loop i 0 (< i 5) (print i))
-(dotimes i 3 (print i))
-(begin (print 1) (print 2) 'done)
+(loop i 0 (< i 5) (println i))
+(dotimes i 3 (println i))
+(begin (println 1) (println 2) 'done)
 ```
 
 ## Data
@@ -159,7 +167,7 @@ Three threading forms cover three habits. `->>` puts the value last, `->` puts i
 Labelled arguments are positional underneath — pure sugar, and one of the most effective fixes for argument-order readability, since it survives reordering where an assoc-based convention does not.
 
 ```
-(define (connect #:host [h "localhost"] #:port [p 8080]) (format "~a:~a" h p))
+(def (connect #:host [h "localhost"] #:port [p 8080]) (format "~a:~a" h p))
 (connect)                       ;=> "localhost:8080"
 (connect #:port 9000)           ;=> "localhost:9000"
 ```
@@ -194,9 +202,16 @@ Literals in pattern position are the self-evaluating ones: numbers, strings, key
 
 ## Printing
 
-`print` joins its arguments with spaces and ends the line; strings print
-with their quotes and `display` shows them bare. (A verbatim `print` plus
-`println` is proposed for the next version; see the roadmap.)
+`print` writes its arguments joined with spaces and VERBATIM -- no trailing
+newline; strings print with their quotes. `println` is the old `print` (same
+joining, then the line ends). `display` is bare (strings without quotes) plus
+no newline, the Scheme spelling.
+
+```
+(println "a" 1)      ; "a" 1, then the line ends
+(print "a" 1)        ; "a" 1, no newline after it
+(display "a" 1)      ; a 1, no newline after it
+```
 
 ## Errors are values, `use` keeps them flat
 
@@ -204,16 +219,16 @@ with their quotes and `display` shows them bare. (A verbatim `print` plus
 
 ```
 (use (parse-in "key: value")
-  (print "parsed:" r1 "=" r2)
-  (print "all good"))
+  (println "parsed:" r1 "=" r2)
+  (println "all good"))
 ```
 
 `raise` is the other mechanism, for invariant violations — bugs, not outcomes. `try` catches with `#:catch` and always runs `#:finally`.
 
 ```
 (try (raise (error "index ~a out of range" 99))
-  #:catch [(err e) (print "caught:" (err-message e))]
-  #:finally [(print "cleanup runs either way")])
+  #:catch [(err e) (println "caught:" (err-message e))]
+  #:finally [(println "cleanup runs either way")])
 ```
 
 The rule of thumb: if the caller should handle it, return a Result; if it is impossible, raise.
@@ -224,9 +239,9 @@ Structs bundle fields with a constructor, predicate, and accessors. Plain struct
 
 ```
 (struct Point (x y))
-(define p (Point 1 2))
+(def p (Point 1 2))
 (p.x)                        ;=> 1
-(define q p.y := 99)         ; q is (Point 1 99), p unchanged
+(def q p.y := 99)         ; q is (Point 1 99), p unchanged
 ```
 
 `#:opaque` hides the constructor: the type name is public, the only way in is a smart constructor that returns a Result, so the invariant cannot be broken.
@@ -234,7 +249,7 @@ Structs bundle fields with a constructor, predicate, and accessors. Plain struct
 ```
 (struct PositiveInt (n) #:opaque)
 
-(define (positive-int n)
+(def (positive-int n)
   (if (> n 0)
       (ok (PositiveInt n))
       (err 'not-positive)))
@@ -248,11 +263,28 @@ Everything above uses no macros at all. When a case genuinely needs one, `defmac
 
 ```
 (defmacro unless-zero (value body)
-  (list 'if (list '= value 0) '(do) body))
+  (list 'if (list '= value 0) '(begin) body))
 
-(macex1 (unless-zero 0 (print "never")))
-;=> (if (= 0 0) (do) (print "never"))
+(macex1 (unless-zero 0 (println "never")))
+;=> (if (= 0 0) (begin) (println "never"))
 ```
+
+## Fibers
+
+A fiber is a suspended computation: `spawn` takes a thunk and answers an id, `resume` drives the fiber to its next `yield` (or to the end), `fiber-status` names its state (`ready`, `suspended`, `paused`, `done`, `failed`), and `fiber-done?` asks if it finished. `resume` takes an optional step budget: a fiber that outruns it pauses and continues on the next resume, so no fiber runs away. Fibers pair with `use` and `Result` — a fiber that yields errors is just data to match on — and they run on the machine only: node output cannot suspend, so the emitter refuses them.
+
+```
+(def f (spawn (fn [] (yield 1) (yield 2) 'done)))
+(resume f)        ;=> 1
+(fiber-status f)  ;=> :suspended
+(resume f)        ;=> 2
+(resume f)        ;=> done
+(fiber-done? f)   ;=> #t
+```
+
+One boundary: `yield` inside a `map` callback (or macro expansion) is refused rather than silently corrupted — the callback lives in a host-side loop the saved state cannot resume. Yield in straight-line code and plain function calls suspends fine.
+
+A project that never wants concurrency switches it off in `blip.mod`: `(features (fibers #f))` makes the whole family unbound.
 
 ## Modules
 
@@ -263,19 +295,38 @@ Everything above uses no macros at all. When a case genuinely needs one, `defmac
 (require (prefix-in geo: "lib/geometry.blip"))
 ```
 
+The loaded set is data, not hidden state: `(module-paths)` answers the list of loaded files in load order, so a program can inspect what it stands on.
+
 ## Contracts and `check`
 
-`define/contract` checks arguments (and optionally the result) on every call, desugared to `assert`, so a violation is an ordinary error. Annotations `(x int)` erase at run time — the machine never sees them — and `blip check` reports the mismatches statically: wrong arity, literal argument of the wrong type, a body contradicting its declared return.
+`define/contract` checks arguments (and optionally the result) on every call, desugared to `assert`, so a violation is an ordinary error. Annotations `(x int)` erase at run time — the machine never sees them — and `blip check` reports the mismatches statically: wrong arity, literal argument of the wrong type, a body contradicting its declared return, a `match*` clause with the wrong number of patterns. A `match` without an `else` warns; `--strict` turns the warning into an error.
 
 ```
 (define/contract (halve x) (->/c even?) (/ x 2))
 (halve 8)   ;=> 4
 (halve 7)   ;=> contract violation
 
-(define (add (x int) (y int)) int (+ x y))
+(def (add (x int) (y int)) int (+ x y))
 ```
 
 Unknown names are never errors: unannotated functions, the prelude, and macros unify with everything. A clean `check` is not a proof, but a reported mismatch names a real bug — without evaluating anything, so checking hostile code is safe.
+
+## Appendix: from Racket/Scheme?
+
+v2 keeps one spelling per idea. Removed primitives come back with one
+line in your own file — the core does not carry these aliases:
+
+```
+(def keep filter)
+(def first car)
+(def rest cdr)
+```
+
+Removed special forms (`define`, `lambda`, `do`, `when`, `case`) cannot
+be aliased back: special forms win over macros, so a `defmacro` with the
+old name never runs. Write the canonical spelling (`def`, `fn`, `begin`,
+`if`, `match`), or let `blip migrate` rewrite the file for you:
+`blip migrate <file|dir>`.
 
 ---
 

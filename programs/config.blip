@@ -1,0 +1,35 @@
+;; programs/config.blip -- reading configuration like a configuration language.
+;;
+;; A configuration file is data with opinions. This program reads a small
+;; key: value file from disk, validates every line, and reports what it found.
+;; Nothing here aborts: a missing file, a malformed line and a missing key
+;; are all values, and `use` is how they stop the work without stopping the
+;; program.
+;;
+;; The reading itself lives in lib/std.blip (parse-line, read-config,
+;; tmp-dir); what stays here is the demo that proves it.
+
+;; ---------------------------------------------------------------- demo
+;; Build a config file on disk, then read it back.
+;;
+;; An unset variable is nil, and truthiness here is R5RS-strict: only #f is
+;; false, so nil is TRUE and `(or (env "TEMP") fallback)` hands nil back
+;; instead of falling through -- exactly the Ruby-brain trap the binding
+;; suite now gates on. TEMP and TMP are Windows conventions, /tmp the POSIX
+;; default, so unset-ness has to be tested with `nil?`.
+
+(let tmp (string-append (tmp-dir) "/blip-config-demo.txt")
+  (use (write-file tmp "host: localhost\nport: 8080\n\ndebug: true\n")
+    (let cfg (read-config tmp)
+      (begin
+        (println "host:" (get cfg "host"))
+        (println "port:" (get cfg "port"))
+        (println "debug:" (get cfg "debug"))
+        (println "missing:" (get cfg "nope"))
+        (println (if (file-exists? tmp) "file present" "file absent"))
+        (println "config ok")))
+
+;; The clock is environment too: `now` answers unix seconds, and a
+;; non-negative integer is all an assert can pin without flaking.
+(assert (integer? (now)) "now answers unix seconds")
+(assert (>= (now) 0) "now is non-negative")))

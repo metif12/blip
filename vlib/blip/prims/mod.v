@@ -10,6 +10,7 @@ import math
 
 $if !wasm32 {
 	import os
+	import time
 }
 import strconv
 import blip
@@ -20,8 +21,41 @@ import blip.printer
 // be rejected rather than silently yielding 12.
 const strict_float = strconv.AtoF64Param{}
 
-// table returns every primitive, keyed by name.
-pub fn table() map[string]blip.PrimFn {
+// fs_prim_names lists the file-system prims gated by the `fs`
+// capability (roadmap E2/E3). Pure string helpers like `html-escape`
+// stay in core: they touch no filesystem.
+// stability: internal
+pub fn fs_prim_names() []string {
+	return ['read-file', 'write-file', 'file-exists?']
+}
+
+// env_prim_names lists the environment prims gated by the `env`
+// capability (roadmap E2/E3).
+// stability: internal
+pub fn env_prim_names() []string {
+	return ['env']
+}
+
+// register_fs installs the `fs` capability into a prim table.
+// stability: internal
+pub fn register_fs(mut p map[string]blip.PrimFn) {
+	p['read-file'] = prim_read_file
+	p['write-file'] = prim_write_file
+	p['file-exists?'] = prim_file_exists
+}
+
+// register_env installs the `env` capability into a prim table.
+// stability: internal
+pub fn register_env(mut p map[string]blip.PrimFn) {
+	p['env'] = prim_env
+}
+
+// core_table returns every primitive except the gated IO capabilities.
+// A minimal core (no filesystem, no environment) builds from this and
+// passes the subset gate: arithmetic, collections, and strings work,
+// while `read-file`/`env` cleanly resolve as unbound.
+// stability: internal
+pub fn core_table() map[string]blip.PrimFn {
 	mut p := map[string]blip.PrimFn{}
 	p['source-location'] = prim_source_location
 	p['+'] = prim_add
@@ -53,6 +87,7 @@ pub fn table() map[string]blip.PrimFn {
 	p['keyword?'] = prim_keywordp
 	p['integer?'] = prim_integerp
 	p['float?'] = prim_floatp
+	p['rational?'] = prim_rationalp
 	p['number?'] = prim_numberp
 	p['vector'] = prim_vector
 	p['vector-ref'] = prim_vector_ref
@@ -86,8 +121,12 @@ pub fn table() map[string]blip.PrimFn {
 	p['list-ref'] = prim_list_ref
 	p['take'] = prim_take
 	p['drop'] = prim_drop
-	p['first'] = prim_car
-	p['rest'] = prim_cdr
+	p['first'] = fn (args []blip.Value) !blip.Value {
+		return error('`first` was removed in v2; use `car`')
+	}
+	p['rest'] = fn (args []blip.Value) !blip.Value {
+		return error('`rest` was removed in v2; use `cdr`')
+	}
 	p['last'] = prim_last
 	p['not='] = prim_not_eq
 	p['eq?'] = prim_eqp
@@ -114,16 +153,17 @@ pub fn table() map[string]blip.PrimFn {
 	// generated, because they need the OS, not V's standard library.
 	// They answer Result values so a config file can say `(use (read-file
 	// "x") body)` and skip on failure, instead of aborting.
-	p['read-file'] = prim_read_file
-	p['write-file'] = prim_write_file
+	//
+	// `read-file`/`write-file`/`file-exists?`/`env` live behind
+	// register_fs/register_env (capabilities `fs`/`env`): core_table
+	// omits them, table adds them back.
 	p['html-escape'] = prim_html_escape
-	p['file-exists?'] = prim_file_exists
-	p['env'] = prim_env
 	p['dissoc!'] = prim_dissoc_bang
 	p['string-index-of'] = prim_string_index_of
 	p['string-not-blank?'] = prim_string_not_blank
 	p['string-contains?'] = prim_string_containsp
 	p['string-start-with?'] = prim_string_start_withp
+	p['string-ends-with?'] = prim_string_end_withp
 	p['string-join'] = prim_string_join
 	p['string-repeat'] = prim_string_repeat
 	p['string-slice'] = prim_string_slice
@@ -153,9 +193,24 @@ pub fn table() map[string]blip.PrimFn {
 	p['string->rune'] = prim_string_to_rune
 	p['code->string'] = prim_code_to_string
 	p['__make-struct'] = prim_make_struct
+	// `now` is core, not a capability: reading the clock reveals nothing
+	// about the host the way the filesystem or the environment does, so
+	// the minimal core keeps it.
+	p['now'] = prim_now
 	// Generated bindings live in gen_<module>.v, written by
 	// tools/genprims.vsh; each module costs exactly this one line.
 	register_gen_math(mut p)
+	return p
+}
+
+// table returns every primitive, keyed by name: the core plus the
+// gated IO capabilities. Embedders that want the minimal core use
+// core_table directly (or new_standalone_core on the machine side).
+// stability: internal
+pub fn table() map[string]blip.PrimFn {
+	mut p := core_table()
+	register_fs(mut p)
+	register_env(mut p)
 	return p
 }
 
@@ -179,8 +234,46 @@ fn as_f64(v blip.Value) !f64 {
 	match v.tag {
 		.integer { return f64(v.as_int() or { return error(err.msg()) }) }
 		.float { return v.as_float() or { return error(err.msg()) } }
+		.rat {
+			r := v.as_rational() or { return error(err.msg()) }
+			return f64(r.n) / f64(r.d)
+		}
 		else { return error('expected a number, got ${printer.write(v)}') }
 	}
+}
+
+fn any_rat(args []blip.Value) bool {
+	for a in args {
+		if a.tag == .rat {
+			return true
+		}
+	}
+	return false
+}
+
+// rat_arg reads an exact number (integer or rational) as a numerator and a
+// positive denominator. Anything else is the same need_int error the
+// operation always reported -- a string in a rat sum is not a new mistake.
+fn rat_arg(name string, v blip.Value) !(i64, i64) {
+	if v.tag == .integer {
+		return v.i, 1
+	}
+	if v.tag == .rat {
+		r := v.as_rational() or { return error(err.msg()) }
+		return r.n, r.d
+	}
+	return need_int(name, v)!, 1
+}
+
+// rat_reduce divides out the gcd, keeping intermediate numerators and
+// denominators small across a multi-argument exact sum. V has no mutable
+// scalar parameters, so the reduced pair is returned.
+fn rat_reduce(n i64, d i64) (i64, i64) {
+	g := blip.igcd(n, d)
+	if g > 1 {
+		return n / g, d / g
+	}
+	return n, d
 }
 
 fn any_float(args []blip.Value) bool {
@@ -193,7 +286,7 @@ fn any_float(args []blip.Value) bool {
 }
 
 fn is_number(v blip.Value) bool {
-	return v.tag == .integer || v.tag == .float
+	return v.tag == .integer || v.tag == .float || v.tag == .rat
 }
 
 fn cmp_i64(a i64, b i64) int {
@@ -226,8 +319,20 @@ fn cmp_text(a string, b string) int {
 	return 0
 }
 
+// rat_parts reads any exact number (integer or rational) as a numerator
+// and a positive denominator: integers are n/1, rationals are stored
+// normalized. Floats never reach here (they compare through as_f64).
+fn rat_parts(v blip.Value) !(i64, i64) {
+	if v.tag == .integer {
+		return v.as_int() or { return error(err.msg()) }, 1
+	}
+	r := v.as_rational() or { return error(err.msg()) }
+	return r.n, r.d
+}
+
 // compare orders numbers and strings. Anything else is an error rather than a
 // silent false, because a silent false here becomes a mystery much later.
+// stability: internal
 pub fn compare(a blip.Value, b blip.Value) !int {
 	// Direct .i access: as_int on an .integer always succeeds with .i, so
 	// this computes the same cmp_i64 with no error-union unwrapping. Rune
@@ -240,6 +345,18 @@ pub fn compare(a blip.Value, b blip.Value) !int {
 			return error('cannot compare ${printer.write(a)} with ${printer.write(b)}')
 		}
 		return cmp_f64(as_f64(a)!, as_f64(b)!)
+	}
+	if a.tag == .rat || b.tag == .rat {
+		// Exact ordering by cross-multiplication: a/b < c/d iff a*d < c*b
+		// (denominators are positive by normalization, so no sign flip).
+		// Documented range note: products past i64 overflow wrap, so this
+		// is exact for everyday magnitudes, not astronomical ones.
+		if !is_number(a) || !is_number(b) {
+			return error('cannot compare ${printer.write(a)} with ${printer.write(b)}')
+		}
+		an, ad := rat_parts(a)!
+		bn, bd := rat_parts(b)!
+		return cmp_i64(an * bd, bn * ad)
 	}
 	if a.tag in [.string, .symbol, .keyword] && b.tag in [.string, .symbol, .keyword] {
 		return cmp_text(a.as_string() or { return error(err.msg()) }, b.as_string() or {
@@ -282,6 +399,20 @@ fn prim_add(args []blip.Value) !blip.Value {
 		}
 		return blip.float(f)
 	}
+	if any_rat(args) {
+		// Exact sum: a/b + c/d = (ad + cb)/bd, reduced per step. Floats
+		// never reach here (contagion above); anything else is the same
+		// need_int error the operation always reported.
+		mut n := i64(0)
+		mut d := i64(1)
+		for a in args {
+			an, ad := rat_arg('+', a)!
+			n = n * ad + an * d
+			d = d * ad
+			n, d = rat_reduce(n, d)
+		}
+		return blip.rational(n, d)
+	}
 	mut sum := i64(0)
 	for a in args {
 		sum += need_int('+', a)!
@@ -317,6 +448,10 @@ fn prim_sub(args []blip.Value) !blip.Value {
 		return blip.integer(acc)
 	}
 	if args.len == 1 {
+		if args[0].tag == .rat {
+			r := args[0].as_rational() or { return error(err.msg()) }
+			return blip.rational(-r.n, r.d)
+		}
 		return blip.integer(-need_int('-', args[0])!)
 	}
 	if any_float(args) {
@@ -325,6 +460,19 @@ fn prim_sub(args []blip.Value) !blip.Value {
 			f -= as_f64(args[i])!
 		}
 		return blip.float(f)
+	}
+	if any_rat(args) {
+		// Exact difference, reduced per step like the sum.
+		an0, ad0 := rat_arg('-', args[0])!
+		mut n := an0
+		mut d := ad0
+		for i in 1 .. args.len {
+			an, ad := rat_arg('-', args[i])!
+			n = n * ad - an * d
+			d = d * ad
+			n, d = rat_reduce(n, d)
+		}
+		return blip.rational(n, d)
 	}
 	mut acc := need_int('-', args[0])!
 	for i in 1 .. args.len {
@@ -363,6 +511,17 @@ fn prim_mul(args []blip.Value) !blip.Value {
 		}
 		return blip.float(f)
 	}
+	if any_rat(args) {
+		// Exact product, reduced once at the end by the constructor.
+		mut n := i64(1)
+		mut d := i64(1)
+		for a in args {
+			an, ad := rat_arg('*', a)!
+			n *= an
+			d *= ad
+		}
+		return blip.rational(n, d)
+	}
 	mut acc := i64(1)
 	for a in args {
 		acc *= need_int('*', a)!
@@ -380,6 +539,18 @@ fn prim_div(args []blip.Value) !blip.Value {
 			return error('division by zero')
 		}
 		return blip.float(as_f64(args[0])! / d)
+	}
+	if args[0].tag == .rat || args[1].tag == .rat {
+		// Exact division: (a/b) / (c/d) = (a*d)/(b*c). Integers promote
+		// to rationals here, but int/int WITHOUT a rational keeps the
+		// rule below (exact int, else float) -- that rule is what the
+		// examples pin, and changing it would reprint every decimal.
+		an, ad := rat_arg('/', args[0])!
+		cn, cd := rat_arg('/', args[1])!
+		if cn == 0 {
+			return error('division by zero')
+		}
+		return blip.rational(an * cd, ad * cn)
 	}
 	b := need_int('/', args[1])!
 	if b == 0 {
@@ -412,6 +583,7 @@ fn prim_eq(args []blip.Value) !blip.Value {
 }
 
 // value_eq is structural equality on contents, not identity.
+// stability: internal
 pub fn value_eq(a blip.Value, b blip.Value) bool {
 	// An integer and a float are never equal even when numerically equal: that
 	// distinction is the whole point of having a numeric tower.
@@ -424,6 +596,15 @@ pub fn value_eq(a blip.Value, b blip.Value) bool {
 		}
 		.float {
 			return a.f == b.f
+		}
+		.rat {
+			// Normalized at construction, so equal values have equal parts:
+			// no cross-multiplication, no float detour. A rational never
+			// equals an integer or float even when numerically equal (2 vs
+			// 2/1) -- that distinction is the whole point of the tower.
+			x := a.as_rational() or { panic('unreachable: value_eq matched tags') }
+			y := b.as_rational() or { panic('unreachable: value_eq matched tags') }
+			return x.n == y.n && x.d == y.d
 		}
 		.nil, .emptylist {
 			return true
@@ -589,6 +770,7 @@ fn list_slice(v blip.Value) ![]blip.Value {
 // everywhere, which silently changes the type of every result: `(map f '(1 2))`
 // would answer with a vector, and `(map f ...)` composed with `filter` and `fold`
 // would then need the result to be a list anyway.
+// stability: internal
 pub fn seq(v blip.Value) ![]blip.Value {
 	match v.tag {
 		.pair {
@@ -615,6 +797,7 @@ pub fn seq(v blip.Value) ![]blip.Value {
 }
 
 // is_seq reports whether `v` is something the higher-order primitives can walk.
+// stability: internal
 pub fn is_seq(v blip.Value) bool {
 	return v.tag in [.pair, .emptylist, .nil, .vector, .array]
 }
@@ -876,6 +1059,13 @@ fn prim_numberp(args []blip.Value) !blip.Value {
 	return blip.boolean(is_number(args[0]))
 }
 
+fn prim_rationalp(args []blip.Value) !blip.Value {
+	if args.len < 1 {
+		return error('rational? expects at least 1 argument, got ${args.len}')
+	}
+	return tag_is(args[0], .rat)
+}
+
 // list? must reject cyclic lists, so it uses tortoise and hare.
 fn prim_listp(args []blip.Value) !blip.Value {
 	if args.len < 1 {
@@ -1059,21 +1249,35 @@ fn prim_put(args []blip.Value) !blip.Value {
 	if args[0].tag != .table && args[0].tag != .buffer {
 		return error('put expects a table, got ${printer.write(args[0])}')
 	}
-	mut mm := (args[0].as_table() or { return error(err.msg()) }).values.clone()
-	mm[need_str('put', args[1])!] = args[2]
-	if args[0].tag == .buffer {
-		return blip.buffer(mm)
+	src := args[0].as_table() or { return error(err.msg()) }
+	mut mm := src.values.clone()
+	key := need_str('put', args[1])!
+	mut order := src.order.clone()
+	if key !in mm {
+		order << key
 	}
-	return blip.table(mm)
+	mm[key] = args[2]
+	if args[0].tag == .buffer {
+		return blip.buffer_ordered(mm, order)
+	}
+	return blip.table_ordered(mm, order)
 }
 
 fn prim_remove(args []blip.Value) !blip.Value {
 	if args.len != 2 {
 		return error('remove expects 2 arguments, got ${args.len}')
 	}
-	mut mm := (args[0].as_table() or { return error(err.msg()) }).values.clone()
-	mm.delete(need_str('remove', args[1])!)
-	return blip.table(mm)
+	src := args[0].as_table() or { return error(err.msg()) }
+	mut mm := src.values.clone()
+	key := need_str('remove', args[1])!
+	mm.delete(key)
+	mut order := []string{}
+	for k in src.order {
+		if k != key {
+			order << k
+		}
+	}
+	return blip.table_ordered(mm, order)
 }
 
 fn prim_table_keys(args []blip.Value) !blip.Value {
@@ -1518,6 +1722,7 @@ fn prim_sort(args []blip.Value) !blip.Value {
 
 // sort_by takes a KEY fntion, which needs the machine, so this is only the
 // key-extracting half: the machine calls key on each element first.
+// stability: internal
 pub fn sort_by_keyed(items []blip.Value, keys []blip.Value) !blip.Value {
 	mut order := []int{}
 	mut i := 0
@@ -1772,6 +1977,16 @@ fn prim_string_start_withp(args []blip.Value) !blip.Value {
 		.starts_with(need_str('string-start-with?', args[1])!))
 }
 
+// string-ends-with? mirrors string-start-with? at the other end: same
+// shape, same errors, the pair the D3 std set assumes.
+fn prim_string_end_withp(args []blip.Value) !blip.Value {
+	if args.len < 2 {
+		return error('string-ends-with? expects at least 2 arguments, got ${args.len}')
+	}
+	return blip.boolean(need_str('string-ends-with?', args[0])!
+		.ends_with(need_str('string-ends-with?', args[1])!))
+}
+
 fn prim_string_join(args []blip.Value) !blip.Value {
 	if args.len < 1 {
 		return error('string-join expects at least 1 argument, got ${args.len}')
@@ -1933,6 +2148,37 @@ fn prim_expt(args []blip.Value) !blip.Value {
 	if args[0].tag == .float || args[1].tag == .float {
 		return blip.float(math.pow(as_f64(args[0])!, as_f64(args[1])!))
 	}
+	if args[0].tag == .rat || args[1].tag == .rat {
+		// Exact power for an integer exponent: (a/b)^n, flipping for a
+		// negative one. Anything else (a rational exponent is a root)
+		// falls back to float, like an irrational square root does.
+		bn, bd := rat_arg('expt', args[0])!
+		if args[1].tag != .integer {
+			return blip.float(math.pow(f64(bn) / f64(bd), as_f64(args[1])!))
+		}
+		mut e := args[1].i
+		mut nn := bn
+		mut dd := bd
+		if e < 0 {
+			if nn == 0 {
+				return error('expt: division by zero')
+			}
+			nn, dd = dd, nn
+			e = -e
+		}
+		mut rn := i64(1)
+		mut rd := i64(1)
+		for e > 0 {
+			if e & 1 == 1 {
+				rn *= nn
+				rd *= dd
+			}
+			nn *= nn
+			dd *= dd
+			e /= 2
+		}
+		return blip.rational(rn, rd)
+	}
 	mut out := i64(1)
 	mut base := need_int('expt', args[0])!
 	mut n := need_int('expt', args[1])!
@@ -1966,6 +2212,20 @@ fn prim_sqrt(args []blip.Value) !blip.Value {
 	// caller was a float, so a distance compared unequal to the number it
 	// obviously was. sqrt is exact for a perfect square, and pretending
 	// otherwise is the numeric tower leaking into a result.
+	if a.tag == .rat {
+		// A perfect-square rational has a rational root; anything else is
+		// a float, like an irrational integer root.
+		r := a.as_rational() or { return error(err.msg()) }
+		if r.n < 0 {
+			return error('sqrt of a negative number')
+		}
+		rn := int(math.sqrt(f64(r.n)))
+		rd := int(math.sqrt(f64(r.d)))
+		if i64(rn) * i64(rn) == r.n && i64(rd) * i64(rd) == r.d {
+			return blip.rational(i64(rn), i64(rd))
+		}
+		return blip.float(math.sqrt(f64(r.n) / f64(r.d)))
+	}
 	n := need_int('sqrt', a)!
 	if n < 0 {
 		return error('sqrt of a negative number')
@@ -1987,6 +2247,10 @@ fn prim_inc(args []blip.Value) !blip.Value {
 		f := args[0].as_float() or { return error(err.msg()) }
 		return blip.float(f + 1.0)
 	}
+	if args[0].tag == .rat {
+		r := args[0].as_rational() or { return error(err.msg()) }
+		return blip.rational(r.n + r.d, r.d)
+	}
 	return blip.integer(need_int('inc', args[0])! + 1)
 }
 
@@ -1997,6 +2261,10 @@ fn prim_dec(args []blip.Value) !blip.Value {
 	if args[0].tag == .float {
 		f := args[0].as_float() or { return error(err.msg()) }
 		return blip.float(f - 1.0)
+	}
+	if args[0].tag == .rat {
+		r := args[0].as_rational() or { return error(err.msg()) }
+		return blip.rational(r.n - r.d, r.d)
 	}
 	return blip.integer(need_int('dec', args[0])! - 1)
 }
@@ -2089,6 +2357,22 @@ $if wasm32 {
 			return blip.nil_value()
 		}
 		return blip.string(v)
+	}
+}
+
+// now answers unix seconds as an integer. It takes no arguments; extra ones
+// are an error rather than silently ignored, because a silent call would
+// hide a typo in the one place time enters a program.
+$if wasm32 {
+	fn prim_now(args []blip.Value) !blip.Value {
+		return blip.integer(0)
+	}
+} $else {
+	fn prim_now(args []blip.Value) !blip.Value {
+		if args.len != 0 {
+			return error('now expects no arguments, got ${args.len}')
+		}
+		return blip.integer(time.now().unix())
 	}
 }
 

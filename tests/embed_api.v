@@ -8,6 +8,7 @@ import blip
 import blip.embed
 import blip.host
 import blip.machine
+import blip.manifest
 import blip.printer
 
 struct Suite {
@@ -72,7 +73,7 @@ fn main() {
 	} else {
 		s.ok('embed define+lookup', '7')
 	}
-	e.eval('(define (quad x) (* 4 x))') or {
+	e.eval('(def (quad x) (* 4 x))') or {
 		s.fail('embed setup quad', err.msg())
 		return
 	}
@@ -269,7 +270,7 @@ fn main() {
 	// Config constructors: file + none + reload.
 	{
 		h3 := host.new_capture()
-		h3.give_file('pre.lip', '(define preloaded 99)')
+		h3.give_file('pre.blip', '(def preloaded 99)')
 		mut cfge := embed.new_with_config(h3, embed.Config{
 			prelude: .none
 		}) or {
@@ -289,7 +290,7 @@ fn main() {
 		} else {
 			s.ok('embed load_prelude', 'prelude reloaded')
 		}
-		lv2 := cfge.load('pre.lip') or {
+		lv2 := cfge.load('pre.blip') or {
 			s.fail('embed load', err.msg())
 			return
 		}
@@ -306,10 +307,10 @@ fn main() {
 	}
 	{
 		h4 := host.new_capture()
-		h4.give_file('lib/std.lip', '(define std-marker 1)')
+		h4.give_file('lib/std.blip', '(def std-marker 1)')
 		mut file_e := embed.new_with_config(h4, embed.Config{
 			prelude:      .file
-			prelude_path: 'lib/std.lip'
+			prelude_path: 'lib/std.blip'
 		}) or {
 			s.fail('embed new_with_config file', err.msg())
 			return
@@ -342,6 +343,57 @@ fn main() {
 		}
 		box.eval('(read-file "x")') or {
 			s.ok('embed sandbox eval', 'blocked: ${err.msg()}')
+		}
+	}
+
+	// E3 modular core: Config fs/env false start without IO; the
+	// capabilities list names exactly what the machine gates.
+	if embed.capabilities() != ['env', 'fs', 'fibers'] {
+		s.fail('embed capabilities', embed.capabilities().str())
+	} else {
+		s.ok('embed capabilities', 'env, fs, fibers')
+	}
+	{
+		h6 := host.new_capture()
+		mut bare := embed.new_with_config(h6, embed.Config{
+			prelude: .none
+			fs:      false
+			env:     false
+		}) or {
+			s.fail('embed config no-io', err.msg())
+			return
+		}
+		bv := bare.eval('(+ 1 2)') or {
+			s.fail('embed config no-io eval', err.msg())
+			return
+		}
+		if embed.show(bv) != '3' {
+			s.fail('embed config no-io eval', 'expected 3')
+		} else {
+			s.ok('embed config no-io eval', 'core runs')
+		}
+		if bare.has_prim('read-file') || bare.has_prim('env') {
+			s.fail('embed config no-io', 'IO still resolves')
+		} else {
+			s.ok('embed config no-io', 'fs+env absent')
+		}
+	}
+	// E2 via the facade: apply_manifest with fs off blocks IO cleanly.
+	{
+		h7 := host.new_capture()
+		mut me := embed.new(h7)
+		mf := manifest.parse('(module m)\n(blip 2)\n(features (fs #f))') or {
+			s.fail('embed apply_manifest parse', err.msg())
+			return
+		}
+		me.apply_manifest(mf) or {
+			s.fail('embed apply_manifest', err.msg())
+			return
+		}
+		if me.has_prim('read-file') {
+			s.fail('embed apply_manifest', 'read-file still resolves')
+		} else {
+			s.ok('embed apply_manifest', 'fs off via facade')
 		}
 	}
 
