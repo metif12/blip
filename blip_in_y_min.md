@@ -233,12 +233,9 @@ subject is evaluated exactly once:
   [{:kind :dog :name n} n])        ;=> "rex"
 
 ; multi-subject, atomic: two values, one clause list, no nesting.
-; STATUS: multi-pattern clauses currently miss where the equivalent `match`
-; hits (the expander folds the body into the pattern list -- tracked as
-; roadmap §10 item 5). Until that is fixed, verify any `match*` shape in a
-; REPL before relying on it, and nest `match` where the answer must hold:
-(match* (list (ok 1) (ok 2))
-  [((ok a) (ok b)) (+ a b)])
+; Each clause wraps its patterns in their own list; the body follows it:
+(match* (list 1 2)
+  [(a b) (+ a b)])   ;=> 3
 
 ; guards test the bindings in scope
 (match '(5)
@@ -319,9 +316,9 @@ is impossible, `raise`. Half a design serves neither.
 (connect #:timeout 5 #:host "example.com")   ; order does not matter
 ```
 
-Arguments stay positional underneath, so this is pure sugar -- but it is the
-best fix for Lisp's argument-order readability problem, and it survives
-reordering, which an `assoc`-based convention does not.
+Arguments stay positional underneath, so this is pure sugar -- but it is one of
+the most effective fixes for Lisp's argument-order readability problem, since
+it survives reordering where an `assoc`-based convention does not.
 
 ## Macros
 
