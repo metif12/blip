@@ -108,5 +108,7 @@ environment except through `gensym`.
 
 ## Status
 
-Design only. Not implemented. Implementation is a separate change gated by
-the list above.
+Implemented (2026-12-05): bare macro calls auto-expand at evaluation
+time with a self-recursion guard and shadowing removal. `call_value`
+gained a `swallow_errors` flag. The core-shrink std macros that depend
+on this mechanism are not yet written.

@@ -134,9 +134,13 @@ the core this way needs a language-level decision first (auto-expansion
 in eval, or a new macro protocol), not std work. `struct-out`/`provide`
 move with the modules-as-data design (Track E), independent of macros.
 
-**Design drafted (2026-12-05):** `docs/012-macro-auto-expansion.md`
-proposes bare-call auto-expansion with a depth cap and shadowing rules.
-Implementation remains gated by that document's gate list.
+**Implemented (2026-12-05):** bare macro calls now auto-expand at
+evaluation time (`step_eval`), with a self-recursion guard
+(`expanding_macros` stack) and shadowing removal on rebind. `call_value`
+gained a `swallow_errors` flag so a failing macro reports instead of
+silently nil-ing. The core-shrink items themselves (moving `loop`/
+`dotimes`/`cond` branches/`as->` out of core) remain to be written as
+std macros; the macro mechanism they depend on is now in place.
 
 ## Track B — where blip becomes the reference (all agreed)
 

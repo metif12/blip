@@ -98,6 +98,14 @@ pub mut:
 	// macros names the procedures defmacro created, so macex can tell a macro from
 	// a function without guessing from its shape.
 	macros []string
+	// expanding_macros is the stack of macro names currently being expanded
+	// (A3). A name already on the stack means the macro expands to itself
+	// (directly or indirectly); fail fast instead of spinning.
+	expanding_macros []string
+	// swallow_errors controls whether call_value turns a drive error into nil.
+	// Defaults to true (existing embedder-friendly behaviour); macro expansion
+	// sets it false so a failing macro reports instead of silently nil-ing.
+	swallow_errors bool = true
 	// How a failed run reports itself: `step_err` carries the message, and a
 	// finished run leaves its value in `drv_val`.
 	step_err string
@@ -608,6 +616,35 @@ fn (mut m Machine) step_eval() ! {
 				return
 			}
 			head := m.arena.node(view[0])
+			// A3: a bare call to a macro expands at evaluation time, instead of
+			// evaluating its arguments and applying the macro body as a function.
+			if head.tag == .sym && head.value in m.macros {
+				if head.value in m.expanding_macros {
+					return error('macro expands to itself: ${head.value}')
+				}
+				m.expanding_macros << head.value
+				prev_swallow := m.swallow_errors
+				m.swallow_errors = false
+				expanded := m.macex(id) or {
+					m.swallow_errors = prev_swallow
+					// pop expanding stack
+					m.expanding_macros = m.expanding_macros[..m.expanding_macros.len - 1]
+					return err
+				}
+				m.swallow_errors = prev_swallow
+				m.expanding_macros = m.expanding_macros[..m.expanding_macros.len - 1]
+				txt := printer.write(expanded)
+				f := m.arena.read_forms(txt)
+				if f.diags.len > 0 {
+					return error('macro expansion did not re-parse: ${f.diags[0].msg}')
+				}
+				if f.forms.len != 1 {
+					return error('macro expansion yielded ${f.forms.len} forms')
+				}
+				m.form = f.forms[0]
+				m.steps++
+				return
+			}
 			mut is_app := true
 			if head.tag == .sym {
 				if special_form(head.value) || head.value.contains('.') {
@@ -904,6 +941,10 @@ pub fn (mut m Machine) call_value(f blip.Value, args []blip.Value) !blip.Value {
 		// the loud yield-across-boundary refusal as a silent nil and let
 		// the fiber run on corrupted. Propagate; `resume` marks it failed.
 		if m.current_fiber >= 0 {
+			m.vdepth--
+			return err
+		}
+		if !m.swallow_errors {
 			m.vdepth--
 			return err
 		}
@@ -1346,7 +1387,11 @@ fn (mut m Machine) step_return() !bool {
 			// the frame the value came back in happens to be the wrong one only
 			// when the value was produced by a call.
 			m.env = k.env
+			is_macro := m.is_macro_closure(m.val)
 			m.envs.define(m.env, k.name, m.val)
+			if k.name in m.macros && !is_macro {
+				m.remove_macro(k.name)
+			}
 			m.val = blip.symbol(k.name)
 			m.ret()
 		}
@@ -2343,7 +2388,10 @@ fn (mut m Machine) eval_special(name string, id blip.NodeId, kids []blip.NodeId)
 			if kids.len != 2 {
 				return error('macex needs one form: (macex (macro arg ...))')
 			}
+			prev_swallow := m.swallow_errors
+			m.swallow_errors = false
 			m.val = m.macex(kids[1])!
+			m.swallow_errors = prev_swallow
 			m.ret()
 			return
 		}

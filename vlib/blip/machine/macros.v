@@ -60,9 +60,18 @@ fn (m &Machine) is_macro_form(v blip.Value) bool {
 	return found.tag == .closure && m.is_macro_closure(found)
 }
 
-// is_macro_closure asks whether a closure was made by defmacro. It is recorded as
-// a name in a set rather than guessed from, because a guess would expand every
-// procedure that happens to take a form.
+// remove_macro drops a name from the macro set. Used when a macro name is
+// rebound to a non-macro value, so a stale entry cannot force expansion of
+// an ordinary function.
+fn (mut m Machine) remove_macro(name string) {
+	mut out := []string{}
+	for n in m.macros {
+		if n != name {
+			out << n
+		}
+	}
+	m.macros = out
+}
 fn (m &Machine) is_macro_closure(v blip.Value) bool {
 	if v.tag != .closure {
 		return false
