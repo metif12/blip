@@ -126,6 +126,144 @@
     (and (>= (string-length t) 1)
          (= (string-slice t 0 1) "<"))))
 
+;; ------------------------------------------------------- ordered lists
+
+;; Ordered items look like `1. text`: digits, a dot, a space. Answers the
+;; length of the `N. ` marker, or 0 when the line is not an item.
+(def (md-ol-marker-len line)
+  (md-ol-digits (md-trim line) 0))
+
+(def (md-ol-digits t i)
+  (if (>= i (string-length t)) 0
+    (let c (string-slice t i (+ i 1))
+      (if (md-is-digit c)
+        (md-ol-digits t (+ i 1))
+        (if (and (> i 0)
+                 (= c ".")
+                 (< (+ i 1) (string-length t))
+                 (= (string-slice t (+ i 1) (+ i 2)) " "))
+          (+ i 2)
+          0)))))
+
+(def (md-is-digit c)
+  (let n (rune->integer (string->rune c))
+    (and (>= n 48) (<= n 57))))
+
+(def (md-render-ol-item line)
+  (let t (md-trim line)
+    (let n (md-ol-marker-len line)
+      (string-append "<ol><li>"
+        (string-append (md-inline (md-trim (string-slice t n (string-length t))))
+          "</li></ol>")))))
+
+;; ------------------------------------------------------------ blockquote
+
+(def (md-is-quote line)
+  (let t (md-trim line)
+    (and (>= (string-length t) 1)
+         (= (string-slice t 0 1) ">"))))
+
+(def (md-render-quote line)
+  (let t (md-trim line)
+    (let inner (string-slice t 1 (string-length t))
+      (let text (if (and (> (string-length inner) 0)
+                        (= (string-slice inner 0 1) " "))
+                  (string-slice inner 1 (string-length inner))
+                  inner)
+        (string-append "<blockquote>"
+          (string-append (md-inline (md-trim text)) "</blockquote>"))))))
+
+;; ---------------------------------------------------------------- tables
+
+;; A table is a run of lines whose first non-blank char is `|`: a header
+;; row, a delimiter row (`|---|---|`), then body rows. Rendered as one
+;; <table>; without a valid delimiter the rows fall back to plain lines.
+;; A `|` inside a code span would split wrongly; the corpus has none.
+(def (md-is-table-row line)
+  (let t (md-trim line)
+    (and (>= (string-length t) 2)
+         (= (string-slice t 0 1) "|"))))
+
+(def (md-strip-leading-empties xs)
+  (if (or (null? xs) (not= (car xs) "")) xs
+      (md-strip-leading-empties (cdr xs))))
+
+;; Outer pipes leave one empty cell at each end; strip both ends.
+(def (md-row-cells row)
+  (let cells (apply list (map md-trim (string-split row "|")))
+    (md-strip-leading-empties
+      (reverse (md-strip-leading-empties (reverse cells))))))
+
+(def (md-strip-colons t)
+  (let l (if (and (> (string-length t) 0)
+                  (= (string-slice t 0 1) ":"))
+             (string-slice t 1 (string-length t))
+             t)
+    (if (and (> (string-length l) 0)
+             (= (string-slice l (- (string-length l) 1) (string-length l)) ":"))
+        (string-slice l 0 (- (string-length l) 1))
+        l)))
+
+(def (md-all-hyphens s i)
+  (if (>= i (string-length s)) #t
+      (if (= (string-slice s i (+ i 1)) "-")
+          (md-all-hyphens s (+ i 1))
+          #f)))
+
+(def (md-is-delim-cell cell)
+  (let core (md-strip-colons (md-trim cell))
+    (and (> (string-length core) 0)
+         (md-all-hyphens core 0))))
+
+(def (md-is-delim-row cells)
+  (if (null? cells) #f
+      (if (md-is-delim-cell (car cells))
+          (if (null? (cdr cells)) #t (md-is-delim-row (cdr cells)))
+          #f)))
+
+(def (md-row-html cells tag)
+  (if (null? cells) ""
+      (string-append (string-append (string-append "<" tag)
+                       (string-append ">" (string-append (md-inline (car cells))
+                         (string-append "</" (string-append tag ">")))))
+        (md-row-html (cdr cells) tag))))
+
+(def (md-body-rows rows)
+  (if (null? rows) ""
+      (string-append (string-append "<tr>" (string-append (md-row-html (md-row-cells (car rows)) "td") "</tr>"))
+        (md-body-rows (cdr rows)))))
+
+(def (md-lines-html rows)
+  (if (null? rows) ""
+      (if (null? (cdr rows))
+          (md-render-line (car rows))
+          (string-append (md-render-line (car rows))
+            (string-append "\n" (md-lines-html (cdr rows)))))))
+
+(def (md-render-table rows)
+  (if (< (length rows) 2)
+      (md-lines-html rows)
+      (let head (md-row-cells (car rows))
+        (let delim (md-row-cells (car (cdr rows)))
+          (if (md-is-delim-row delim)
+              (string-append "<table>\n<thead><tr>"
+                (string-append (md-row-html head "th")
+                  (string-append "</tr></thead>\n<tbody>\n"
+                    (string-append (md-body-rows (cdr (cdr rows)))
+                      "</tbody>\n</table>"))))
+              (md-lines-html rows))))))
+
+(def (md-take-table-rows lines)
+  (if (or (null? lines) (not (md-is-table-row (car lines)))) '()
+      (cons (car lines) (md-take-table-rows (cdr lines)))))
+
+;; Consumes the whole table run, then renders the remainder normally.
+(def (md-render-table-block lines)
+  (let rows (md-take-table-rows lines)
+    (let rest (drop lines (length rows))
+      (string-append (md-render-table rows)
+        (string-append "\n" (md-render-list rest #f))))))
+
 ;; ---------------------------------------------------------------- driver
 
 (def (md-render-line line)
@@ -135,6 +273,8 @@
     [(md-is-heading line) (md-render-heading line)]
     [(md-is-hr line) "<hr>"]
     [(md-is-ul line) (string-append "<ul><li>" (string-append (md-inline (md-trim (string-slice line 2 (string-length line)))) "</li></ul>"))]
+    [(> (md-ol-marker-len line) 0) (md-render-ol-item line)]
+    [(md-is-quote line) (md-render-quote line)]
     [(md-code-fence? line) "<pre><code>"]
     [else (string-append "<p>" (string-append (md-inline line) "</p>"))]))
 
@@ -152,14 +292,16 @@
   (if (null? lines)
     (if in-fence "</code></pre>" "")
     (let line (car lines)
-      (let rest (md-render-list (cdr lines)
-                  (if (md-code-fence? line) (not in-fence) in-fence))
+      (if (and (not in-fence) (md-is-table-row line))
+        (md-render-table-block lines)
+        (let rest (md-render-list (cdr lines)
+                    (if (md-code-fence? line) (not in-fence) in-fence))
         (if (md-code-fence? line)
           (if in-fence
             (string-append "</code></pre>" rest)
             (string-append "<pre><code>" rest))
           (string-append (if in-fence (html-escape line) (md-render-line line))
-            (string-append "\n" rest)))))))
+            (string-append "\n" rest))))))))
 
 ;; ---------------------------------------------------------------- self tests
 
@@ -173,6 +315,22 @@
 (assert (= (md-is-ul "- item") #t) "ul detect")
 (assert (= (md-is-html "<div class=\"x\">") #t) "html detect")
 (assert (= (md-is-html "# hi") #f) "html reject")
+(assert (= (md-ol-marker-len "1. text") 3) "ol marker")
+(assert (= (md-ol-marker-len "12. text") 4) "ol marker two digits")
+(assert (= (md-ol-marker-len "- item") 0) "ol reject dash")
+(assert (= (md-render-ol-item "1. hi") "<ol><li>hi</li></ol>") "ol render")
+(assert (= (md-is-quote "> note") #t) "quote detect")
+(assert (= (md-render-quote "> note") "<blockquote>note</blockquote>") "quote render")
+(assert (= (md-is-table-row "| a | b |") #t) "table row detect")
+(assert (= (md-is-table-row "- item") #f) "table row reject")
+(assert (= (md-is-delim-row (list "---" "---")) #t) "delim row")
+(assert (= (md-is-delim-row (list "a" "---")) #f) "delim row reject")
+(assert (= (md-render-table (list "| A | B |" "|---|---|" "| 1 | 2 |"))
+  "<table>\n<thead><tr><th>A</th><th>B</th></tr></thead>\n<tbody>\n<tr><td>1</td><td>2</td></tr></tbody>\n</table>")
+  "table render")
+(assert (= (md-render-table (list "| A |" "| nope |"))
+  "<p>| A |</p>\n<p>| nope |</p>")
+  "table fallback")
 (assert (= (md-render (vector "```" "(+ 1 2)" "```")) "<pre><code>(+ 1 2)\n</code></pre>") "fence render")
 (assert (= (md-render (list "```" "a <b>" )) "<pre><code>a &lt;b&gt;\n</code></pre>") "unclosed fence escapes")
 

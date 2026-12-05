@@ -291,10 +291,35 @@ main h2 {
   border-top: 1px solid var(--line);
 }
 main h3 { font-size: 1.06rem; margin: 1.75rem 0 0.5rem; }
-main p, main ul { margin: 0 0 1rem; max-width: 44rem; }
-main ul { padding-left: 1.3rem; margin-bottom: 0.4rem; }
+main p, main ul, main ol { margin: 0 0 1rem; max-width: 44rem; }
+main ul, main ol { padding-left: 1.3rem; margin-bottom: 0.4rem; }
+main ol { list-style-type: decimal; }
 main li { margin-bottom: 0.32rem; }
 main li::marker { color: var(--accent); }
+main table {
+  display: block;
+  width: max-content;
+  max-width: 100%;
+  overflow-x: auto;
+  border-collapse: collapse;
+  font-size: 0.88rem;
+  margin: 1.5rem 0 1.75rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+main th, main td {
+  text-align: left;
+  padding: 0.6rem 0.9rem;
+  border-bottom: 1px solid var(--line);
+  vertical-align: top;
+  max-width: 26rem;
+}
+main thead th {
+  background: var(--panel);
+  font-weight: 700;
+  white-space: nowrap;
+}
+main tbody tr:last-child th, main tbody tr:last-child td { border-bottom: none; }
 main a { color: var(--accent); text-decoration-thickness: 1px; text-underline-offset: 0.16em; }
 main a:hover { text-decoration-thickness: 2px; }
 main hr { border: none; border-top: 1px solid var(--line); margin: 2.75rem 0; }

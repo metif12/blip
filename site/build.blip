@@ -76,3 +76,46 @@
   (use (write-file "site_out/y-min.html"
           (render-page "Blip in Y minutes — blip" read-file))
     (print "wrote site_out/y-min.html")))
+
+;; docs entries: rendered straight from docs/, one file per entry.
+;; docs/api.md is generated output (the api.html reference), not an entry.
+(use (read-file "docs/000-blip-design.md")
+  (use (write-file "site_out/docs/design.html"
+          (render-page "Language design — blip" read-file))
+    (print "wrote site_out/docs/design.html")))
+(use (read-file "docs/canonical-forms.md")
+  (use (write-file "site_out/docs/spellings.html"
+          (render-page "One spelling per idea — blip" read-file))
+    (print "wrote site_out/docs/spellings.html")))
+(use (read-file "docs/macros-design.md")
+  (use (write-file "site_out/docs/macros.html"
+          (render-page "Macros at emit time — blip" read-file))
+    (print "wrote site_out/docs/macros.html")))
+(use (read-file "docs/012-macro-auto-expansion.md")
+  (use (write-file "site_out/docs/macro-expansion.html"
+          (render-page "Macro auto-expansion — blip" read-file))
+    (print "wrote site_out/docs/macro-expansion.html")))
+(use (read-file "docs/embedding.md")
+  (use (write-file "site_out/docs/v-embedding.html"
+          (render-page "Embedding from V — blip" read-file))
+    (print "wrote site_out/docs/v-embedding.html")))
+(use (read-file "docs/c-lib.md")
+  (use (write-file "site_out/docs/c-api.html"
+          (render-page "C API — blip" read-file))
+    (print "wrote site_out/docs/c-api.html")))
+(use (read-file "docs/p5-veb-bridge.md")
+  (use (write-file "site_out/docs/veb-bridge.html"
+          (render-page "veb bridge — blip" read-file))
+    (print "wrote site_out/docs/veb-bridge.html")))
+(use (read-file "docs/p8-wasm.md")
+  (use (write-file "site_out/docs/wasm.html"
+          (render-page "WASM backend — blip" read-file))
+    (print "wrote site_out/docs/wasm.html")))
+(use (read-file "docs/010-roadmap.md")
+  (use (write-file "site_out/docs/v1-roadmap.html"
+          (render-page "v1 roadmap (archive) — blip" read-file))
+    (print "wrote site_out/docs/v1-roadmap.html")))
+(use (read-file "docs/011-v2-roadmap.md")
+  (use (write-file "site_out/docs/v2-roadmap.html"
+          (render-page "v2 roadmap — blip" read-file))
+    (print "wrote site_out/docs/v2-roadmap.html")))

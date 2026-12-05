@@ -5,6 +5,8 @@ on:
     branches: [main]
     paths:
       - 'site/**'
+      - 'docs/**'
+      - 'programs/markdown.blip'
       - 'main.v'
       - 'vlib/blip/**'
       - '.github/workflows/pages.yml'
@@ -62,9 +64,12 @@ jobs:
           for p in index about getting-started tour cli api embedding status docs benchmarks y-min; do
             test -s site_out/$p.html || { echo "::error::missing site_out/$p.html"; exit 1; }
           done
+          for p in design spellings macros macro-expansion v-embedding c-api veb-bridge wasm v1-roadmap v2-roadmap; do
+            test -s site_out/docs/$p.html || { echo "::error::missing site_out/docs/$p.html"; exit 1; }
+          done
           pages=$(find site_out -name '*.html' | wc -l)
           echo "generated $pages pages"
-          test "$pages" -ge 11
+          test "$pages" -ge 21
 
       - name: Assemble site
         run: |
