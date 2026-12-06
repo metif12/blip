@@ -180,67 +180,67 @@ fn main() {
 	// Handlers render the same Markdown sources the static site uses, so
 	// served pages and deployed pages cannot drift apart.
 	m.run_str('(require "programs/markdown.blip")') or { panic(err) }
-	m.run_str('(def (render-page title md-text) (use (read-file "site/layout.html") (string-replace (string-replace read-file "{{title}}" title) "{{body}}" (md-render (string-split md-text "\n")))))') or {
+	m.run_str('(def (render-page title md-text base) (use (read-file "site/layout.html") (string-replace (string-replace (string-replace read-file "{{title}}" title) "{{body}}" (md-render (string-split md-text "\n"))) "{{base}}" base)))') or {
 		panic(err)
 	}
-	m.run_str('(veb-route "/" (fn [req] (use (read-file "site/content/index.md") (render-page "blip — a Lisp dialect in V" read-file))))') or {
+	m.run_str('(veb-route "/" (fn [req] (use (read-file "site/content/index.md") (render-page "blip — a Lisp dialect in V" read-file ""))))') or {
 		panic(err)
 	}
-	m.run_str('(veb-route "/about" (fn [req] (use (read-file "site/content/about.md") (render-page "About — blip" read-file))))') or {
+	m.run_str('(veb-route "/about" (fn [req] (use (read-file "site/content/about.md") (render-page "About — blip" read-file ""))))') or {
 		panic(err)
 	}
-	m.run_str('(veb-route "/getting-started" (fn [req] (use (read-file "site/content/getting-started.md") (render-page "Getting started — blip" read-file))))') or {
+	m.run_str('(veb-route "/getting-started" (fn [req] (use (read-file "site/content/getting-started.md") (render-page "Getting started — blip" read-file ""))))') or {
 		panic(err)
 	}
-	m.run_str('(veb-route "/tour" (fn [req] (use (read-file "site/content/tour.md") (render-page "The tour — blip" read-file))))') or {
+	m.run_str('(veb-route "/tour" (fn [req] (use (read-file "site/content/tour.md") (render-page "The tour — blip" read-file ""))))') or {
 		panic(err)
 	}
-	m.run_str('(veb-route "/cli" (fn [req] (use (read-file "site/content/cli.md") (render-page "CLI reference — blip" read-file))))') or {
+	m.run_str('(veb-route "/cli" (fn [req] (use (read-file "site/content/cli.md") (render-page "CLI reference — blip" read-file ""))))') or {
 		panic(err)
 	}
-	m.run_str('(veb-route "/embedding" (fn [req] (use (read-file "site/content/embedding.md") (render-page "Embedding — blip" read-file))))') or {
+	m.run_str('(veb-route "/embedding" (fn [req] (use (read-file "site/content/embedding.md") (render-page "Embedding — blip" read-file ""))))') or {
 		panic(err)
 	}
-	m.run_str('(veb-route "/status" (fn [req] (use (read-file "site/content/status.md") (render-page "Status — blip" read-file))))') or {
+	m.run_str('(veb-route "/status" (fn [req] (use (read-file "site/content/status.md") (render-page "Status — blip" read-file ""))))') or {
 		panic(err)
 	}
-	m.run_str('(veb-route "/docs" (fn [req] (use (read-file "site/content/docs.md") (render-page "Docs — blip" read-file))))') or {
+	m.run_str('(veb-route "/docs" (fn [req] (use (read-file "site/content/docs.md") (render-page "Docs — blip" read-file ""))))') or {
 		panic(err)
 	}
-	m.run_str('(veb-route "/benchmarks" (fn [req] (use (read-file "site/content/benchmarks.md") (render-page "Benchmarks — blip" read-file))))') or {
+	m.run_str('(veb-route "/benchmarks" (fn [req] (use (read-file "site/content/benchmarks.md") (render-page "Benchmarks — blip" read-file ""))))') or {
 		panic(err)
 	}
-	m.run_str('(veb-route "/y-min" (fn [req] (use (read-file "site/content/y-min.md") (render-page "Blip in Y minutes — blip" read-file))))') or {
+	m.run_str('(veb-route "/y-min" (fn [req] (use (read-file "site/content/y-min.md") (render-page "Blip in Y minutes — blip" read-file ""))))') or {
 		panic(err)
 	}
-	m.run_str('(veb-route "/docs/design" (fn [req] (use (read-file "docs/000-blip-design.md") (render-page "Language design — blip" read-file))))') or {
+	m.run_str('(veb-route "/docs/design" (fn [req] (use (read-file "docs/000-blip-design.md") (render-page "Language design — blip" read-file "../"))))') or {
 		panic(err)
 	}
-	m.run_str('(veb-route "/docs/spellings" (fn [req] (use (read-file "docs/canonical-forms.md") (render-page "One spelling per idea — blip" read-file))))') or {
+	m.run_str('(veb-route "/docs/spellings" (fn [req] (use (read-file "docs/canonical-forms.md") (render-page "One spelling per idea — blip" read-file "../"))))') or {
 		panic(err)
 	}
-	m.run_str('(veb-route "/docs/macros" (fn [req] (use (read-file "docs/macros-design.md") (render-page "Macros at emit time — blip" read-file))))') or {
+	m.run_str('(veb-route "/docs/macros" (fn [req] (use (read-file "docs/macros-design.md") (render-page "Macros at emit time — blip" read-file "../"))))') or {
 		panic(err)
 	}
-	m.run_str('(veb-route "/docs/macro-expansion" (fn [req] (use (read-file "docs/012-macro-auto-expansion.md") (render-page "Macro auto-expansion — blip" read-file))))') or {
+	m.run_str('(veb-route "/docs/macro-expansion" (fn [req] (use (read-file "docs/012-macro-auto-expansion.md") (render-page "Macro auto-expansion — blip" read-file "../"))))') or {
 		panic(err)
 	}
-	m.run_str('(veb-route "/docs/v-embedding" (fn [req] (use (read-file "docs/embedding.md") (render-page "Embedding from V — blip" read-file))))') or {
+	m.run_str('(veb-route "/docs/v-embedding" (fn [req] (use (read-file "docs/embedding.md") (render-page "Embedding from V — blip" read-file "../"))))') or {
 		panic(err)
 	}
-	m.run_str('(veb-route "/docs/c-api" (fn [req] (use (read-file "docs/c-lib.md") (render-page "C API — blip" read-file))))') or {
+	m.run_str('(veb-route "/docs/c-api" (fn [req] (use (read-file "docs/c-lib.md") (render-page "C API — blip" read-file "../"))))') or {
 		panic(err)
 	}
-	m.run_str('(veb-route "/docs/veb-bridge" (fn [req] (use (read-file "docs/p5-veb-bridge.md") (render-page "veb bridge — blip" read-file))))') or {
+	m.run_str('(veb-route "/docs/veb-bridge" (fn [req] (use (read-file "docs/p5-veb-bridge.md") (render-page "veb bridge — blip" read-file "../"))))') or {
 		panic(err)
 	}
-	m.run_str('(veb-route "/docs/wasm" (fn [req] (use (read-file "docs/p8-wasm.md") (render-page "WASM backend — blip" read-file))))') or {
+	m.run_str('(veb-route "/docs/wasm" (fn [req] (use (read-file "docs/p8-wasm.md") (render-page "WASM backend — blip" read-file "../"))))') or {
 		panic(err)
 	}
-	m.run_str('(veb-route "/docs/v1-roadmap" (fn [req] (use (read-file "docs/010-roadmap.md") (render-page "v1 roadmap (archive) — blip" read-file))))') or {
+	m.run_str('(veb-route "/docs/v1-roadmap" (fn [req] (use (read-file "docs/010-roadmap.md") (render-page "v1 roadmap (archive) — blip" read-file "../"))))') or {
 		panic(err)
 	}
-	m.run_str('(veb-route "/docs/v2-roadmap" (fn [req] (use (read-file "docs/011-v2-roadmap.md") (render-page "v2 roadmap — blip" read-file))))') or {
+	m.run_str('(veb-route "/docs/v2-roadmap" (fn [req] (use (read-file "docs/011-v2-roadmap.md") (render-page "v2 roadmap — blip" read-file "../"))))') or {
 		panic(err)
 	}
 
@@ -286,7 +286,10 @@ fn main() {
 		if !body.contains('<!DOCTYPE html>') {
 			panic('missing layout for ${path}')
 		}
-		if !body.contains('<link rel="stylesheet" href="/assets/style.css">') {
+		// Stylesheet links are depth-relative ({{base}} in the layout):
+		// root pages link assets/…, docs/ pages link ../assets/….
+		want_css := if path.starts_with('/docs/') { 'href="../assets/style.css"' } else { 'href="assets/style.css"' }
+		if !body.contains(want_css) {
 			panic('missing stylesheet link for ${path}')
 		}
 		if path == '/' && !body.contains('<h1>blip</h1>') {

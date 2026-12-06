@@ -4,7 +4,7 @@ A small Lisp dialect in V. Real tail calls, atomic multi-match, flat error pipel
 
 <div class="hero-badge"><span class="dot"></span>v2 · one spelling per idea · errors as values</div>
 
-<div class="hero-actions"><a href="/getting-started.html">Get started</a><a href="/tour.html">Take the tour</a><a href="/playground.html">Try it live</a></div>
+<div class="hero-actions"><a href="getting-started.html">Get started</a><a href="tour.html">Take the tour</a><a href="playground.html">Try it live</a></div>
 
 <div class="stat-row"><div class="stat"><strong>250k</strong><span>deep tail calls, stack stays at zero</span></div><div class="stat"><strong>match*</strong><span>atomic multi-subject matching</span></div><div class="stat"><strong>Result</strong><span>flat pipelines with use + let assert</span></div><div class="stat"><strong>JS</strong><span>node-parity compiled output</span></div></div>
 

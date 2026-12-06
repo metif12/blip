@@ -87,7 +87,7 @@
 <body>
 <div class="wrap">
 
-  <p class="topnav"><a href="/index.html">&larr; blip home</a></p>
+  <p class="topnav"><a href="index.html">&larr; blip home</a></p>
 
   <h1>blip playground</h1>
   <p class="tag">A small Lisp dialect in V. Edit, run, and see. <kbd>Ctrl</kbd>+<kbd>Enter</kbd> runs.</p>
@@ -117,7 +117,7 @@
   <div class="output" id="output" aria-live="polite"></div>
   <div class="status" id="status">Ready.</div>
 
-  <p class="note">Run needs a local backend: <code>v run server.v</code>, then open this page from <code>localhost:8080</code>. On the static site the button has nothing to talk to. New to blip? Start with <a href="/y-min.html">Y minutes</a>.</p>
+  <p class="note">Run needs a local backend: <code>v run server.v</code>, then open this page from <code>localhost:8080</code>. On the static site the button has nothing to talk to. New to blip? Start with <a href="y-min.html">Y minutes</a>.</p>
 
 </div>
 
@@ -164,7 +164,7 @@ async function runCode() {
   setStatus('Running...');
 
   try {
-    var resp = await fetch('/api/run', {
+    var resp = await fetch('api/run', {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({ code: code }).toString(),

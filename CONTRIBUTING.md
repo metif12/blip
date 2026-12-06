@@ -121,8 +121,12 @@ v -cc gcc -path 'vlib|@vlib' -o blip.exe main.v
 
 - Page structure lives in `site/build.blip`, as blip code.
 - All user-visible text lives in `site/content/*.md`, one file per route.
-- The shared template is `site/layout.html` (`{{title}}`/`{{body}}`
-  placeholders, filled with `string-replace`).
+- The shared template is `site/layout.html` (`{{title}}`/`{{body}}`/`{{base}}`
+  placeholders, filled with `string-replace`). `{{base}}` is the relative
+  prefix back to the site root (`""` for top-level pages, `"../"` for
+  `docs/` pages) so every link works under any mount point, including the
+  `/blip/` project subpath on GitHub Pages. Never use a root-absolute
+  `/...` URL for site-internal links, assets, or scripts.
 
 ## Reporting a bug
 
