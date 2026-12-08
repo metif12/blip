@@ -136,7 +136,11 @@ still blocks making nested the default.
   (double 21)   ;=> 42
 
 Exit status is 0 when every expectation held and 1 when any did not, so this
-works as a test gate from CI. Files without expectations are merely run.')
+works as a test gate from CI. Files without expectations are merely run --
+with one exception: a top-level `(assert test "message")` is a doc-test. It
+is executed like any other form, a passing one counts as a check, and a
+failing one fails the gate with its file, line, and message, `;=>` or not.
+An assert nested inside a body runs only when that code runs.')
 		}
 		'check' {
 			println('blip check [--strict] <file.blip> ... -- report mismatches without running
@@ -857,6 +861,28 @@ fn pair_nested(mut s TestSuite, path string, found []NestedExpect, frags []strin
 	}
 }
 
+// is_assert_form reports whether id is a top-level `(assert test "message")`
+// call: a list whose head is the symbol `assert`.
+//
+// `blip test` executes every top-level form already, so an `assert` sitting
+// at the top level is executable documentation in Gleam's sense: the message
+// string says what the line promises, and the machine checks it. This
+// predicate is the seam that promotes those promises from "merely run" to
+// counted checks: a passing assert counts, a failing one fails the gate.
+// Anything else that errors without a `;=>` keeps the old silent behavior,
+// and nested asserts run only when the code around them runs.
+fn is_assert_form(arena &reader.Arena, id blip.NodeId) bool {
+	if arena.node(id).tag != .list {
+		return false
+	}
+	kids := arena.kids(id)
+	if kids.len == 0 {
+		return false
+	}
+	head := arena.node(kids[0])
+	return head.tag == .sym && head.value == 'assert'
+}
+
 fn run_tests_nested(args []string) int {
 	mut nested := false
 	mut paths := []string{}
@@ -949,6 +975,13 @@ fn run_tests(paths []string, nested bool) int {
 				v := m.eval_one(id) or {
 					if want.len > 0 {
 						s.check(path, d.line, want, 'error: ${err.msg()}')
+					} else if is_assert_form(m.arena, id) {
+						// A failing top-level `assert` is a failing doc-test:
+						// without a `;=>` the old code swallowed the error and
+						// the gate stayed green on a broken promise.
+						s.checks++
+						s.fails++
+						eprintln('${path}:${d.line}: ${err.msg()}')
 					}
 					if nested {
 						pair_nested(mut s, path, nested_found, m.out[before..], '')
@@ -967,6 +1000,11 @@ fn run_tests(paths []string, nested bool) int {
 				if want.len > 0 {
 					s.checks++
 					s.check(path, d.line, want, top_got)
+				} else if is_assert_form(m.arena, id) {
+					// A passing top-level `assert` is a passing doc-test, so
+					// it counts: a file of pure asserts reports its checks
+					// instead of "0 expectations".
+					s.checks++
 				}
 				// --nested (roadmap A1.3, opt-in): nested print-family forms
 				// carrying their own `;=>` are checked per-fragment, in
