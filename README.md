@@ -82,10 +82,10 @@ v -cc gcc -path 'vlib|@vlib' -o reader_probe reader_probe.v   # every example pa
 ./reader_probe examples/*.blip
 ```
 
-## Four findings from M0
+## Three findings from M0
 
 First verified on V 0.5.2 by the programs in `src/`; re-checked on V 0.5.3
-(2026-12-08, per §7.2). Findings 2-4 no longer reproduce; finding 1 still
+(2026-12-08, per §7.2). Findings 2-3 no longer reproduce; finding 1 still
 rejects, with a clearer diagnostic. They shaped the `Value` representation.
 
 1. **A boxed sum type cannot represent a pair.** `struct cons_v { tail Lst }`
@@ -94,11 +94,7 @@ rejects, with a clearer diagnostic. They shaped the `Value` representation.
    recursive by definition, so the representation V would give us for free
    does not work without indirection.
 
-2. **A sum-type variant field cannot be initialised from a local.** Fixed on
-   0.5.3: `x := 7` then `IntV{n: x}` compiles and runs. The 0.5.2
-   `error: x evaluated but not used` is gone.
-
-3. **A `voidptr` field is not a GC root.** The original design stored payloads
+2. **A `voidptr` field is not a GC root.** The original design stored payloads
    behind `o voidptr`, and on 0.5.2 it silently corrupted programs: a
    2,000,000-cell cons chain walked **25 cells** after heap churn. Re-checked on
    0.5.3: the chain now survives intact (2,000,000 / 2,000,000, sum exactly
@@ -106,12 +102,11 @@ rejects, with a clearer diagnostic. They shaped the `Value` representation.
    is still a typed `Payload` interface: a declared root under any collector,
    not a `voidptr` that works only by accident of conservative scanning.
 
-4. **A method-less marker interface holding a struct is broken.** Not
+3. **A method-less marker interface holding a struct is broken.** Not
    reproduced on 0.5.3 in dev or `-prod` builds (value and pointer payloads,
    with forced collection). `Payload` keeps its method as a free guard.
 
-Finding 1 remains a V limitation, now with an explicit diagnostic; there is no
-longer a checker bug in finding 2 to report upstream.
+Finding 1 remains a V limitation, now with an explicit diagnostic.
 
 ## Branches and releases
 
@@ -146,8 +141,10 @@ Generated, English-only for now, at **https://metif12.github.io/blip/**.
 
 - **The value representation was decided by the host language, not by taste.** The
   design document originally promised a three-way benchmark. Measurement turned
-  out to be beside the point: two of the three candidates cannot be written at
-  all on V 0.5.2.
+  out to be beside the point: on V 0.5.2 two of the three candidates could not be
+  written at all. A 0.5.3 re-check (2026-12-08) leaves one hard limit -- a
+  recursive sum-type variant still needs indirection -- while the GC-root and
+  marker-interface findings no longer reproduce (see the M0 findings above).
 - **`v -warn-about-allocs` and `-prealloc` arenas** are used from the start; V
   documents the latter as intended for compilers.
 - **No generics.** V's own compiler skips monomorphization when building itself
@@ -155,6 +152,10 @@ Generated, English-only for now, at **https://metif12.github.io/blip/**.
 - **The benchmark harness is not yet trustworthy.** It produced three wrong
   numbers before being fixed, including a 1000x unit error from coercing a
   `time.Duration` into nanoseconds. Treat its output as provisional.
+- **The browser playground waits on V's wasm backend**, which does not support
+  `map` yet -- and the machine's environments, prim table and macro set are all
+  maps. `docs/p8-wasm.md` records the full 0.5.3 error inventory.
+
 ### Value source locations
 
 The interpreter carries source provenance on runtime values, including individual

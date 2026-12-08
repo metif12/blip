@@ -120,19 +120,11 @@ New sugar is admitted only with an example that is ugly without it.
 Gate: every removed form has either a std-macro replacement or an alias
 recipe, and the full gate stays green without the form.
 
-**Blocked (2026-11-19, probe-verified, not assumed):** a `defmacro`
-called under `run` never expands — the machine evaluates the arguments
-(a `(println ...)` body runs) and applies the macro body as a plain
-function, discarding the expansion (probe: `(defmacro my-when (test
-body) (list 'quote 'macro-ran))` + `(my-when #t (println "expanded"))`
-prints `"expanded"` instead of answering `macro-ran`; only `macex` and
-the emitter pre-pass expand). Control-flow std-macros (`loop`,
-`dotimes`, `cond` branches, `as->` steps) would therefore run every
-branch eagerly — the same finding that forced D6 into functions
-(`unit` pins "test framework uses functions, not macros"). Shrinking
-the core this way needs a language-level decision first (auto-expansion
-in eval, or a new macro protocol), not std work. `struct-out`/`provide`
-move with the modules-as-data design (Track E), independent of macros.
+**Resolved (2026-12-08):** the block above is gone — bare macro calls
+now auto-expand at evaluation time, and the core-shrink candidates live
+in `lib/std.blip` as ordinary macros: `loop`/`dotimes` (8fa48c2),
+`as->`/`cond->`/`struct-out`/`provide` (7237bcd). Details in the
+Implemented/Done notes below.
 
 **Implemented (2026-12-05):** bare macro calls now auto-expand at
 evaluation time (`step_eval`), with a self-recursion guard
