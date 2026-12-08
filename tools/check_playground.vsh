@@ -5,7 +5,7 @@ import os
 import time
 
 fn main() {
-	build := os.exec(['v', '-cc', 'gcc', '-path', 'vlib|@vlib', '-o', 'server.exe', 'server.v'])
+	build := os.exec([@VEXE, '-cc', 'gcc', '-path', 'vlib|@vlib', '-o', 'server.exe', 'server.v'])
 	if build.exit_code != 0 {
 		eprintln(build.output)
 		exit(1)
@@ -20,7 +20,7 @@ fn main() {
 	mut fails := 0
 
 	resp := http.post_form('http://localhost:8080/api/run', {
-		'code': '(print "hello, world")'
+		'code': '(println "hello, world")'
 	}) or {
 		eprintln('api/run unreachable: ${err.msg()}')
 		p.signal_kill()
@@ -31,6 +31,19 @@ fn main() {
 		println('api/run ok: ${resp.body}')
 	} else {
 		eprintln('api/run BAD: ${resp.body}')
+		fails++
+	}
+
+	health := http.get('http://localhost:8080/api/health') or {
+		eprintln('api/health unreachable: ${err.msg()}')
+		p.signal_kill()
+		t.wait()
+		exit(1)
+	}
+	if health.status_code == 200 && health.body.contains('"ok":true') {
+		println('api/health ok: ${health.body}')
+	} else {
+		eprintln('api/health BAD: ${health.body}')
 		fails++
 	}
 

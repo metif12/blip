@@ -19,6 +19,11 @@ pub:
 	ran    bool   @[json: 'ran']
 }
 
+struct HealthResponse {
+pub:
+	ok bool @[json: 'ok']
+}
+
 const max_body_bytes = 256 * 1024
 
 fn main() {
@@ -37,6 +42,13 @@ fn main() {
 @[get]
 pub fn (mut app App) index(mut ctx Context) veb.Result {
 	return ctx.redirect('/playground.html', typ: .found)
+}
+
+@['/api/health'; get]
+pub fn (mut app App) api_health(mut ctx Context) veb.Result {
+	return ctx.json(HealthResponse{
+		ok: true
+	})
 }
 
 @['/api/run'; post]
