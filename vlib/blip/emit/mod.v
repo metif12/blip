@@ -1569,9 +1569,10 @@ fn (mut e Emitter) thread_expr(kids []reader.NodeId, is_last bool) string {
 	// `->`, `->>` and `|>` steps into the current thread rather than emitting
 	// a call to a mangled name that exists nowhere.
 	//
-	// `as->` and `cond->` are refused instead: they bind and branch, so their
-	// steps are not plain thread steps and splicing them would mean something
-	// else. A refusal names the gap; a splice would hide it.
+	// `as->` and `cond->` are std macros now and expand in the pre-pass; this
+	// is a backstop for a shadowed or unexpanded form. They bind and branch, so
+	// their steps are not plain thread steps and splicing them would mean
+	// something else. A refusal names the gap; a splice would hide it.
 	mut steps := []reader.NodeId{}
 	for step in kids[2..] {
 		d := e.node(step)

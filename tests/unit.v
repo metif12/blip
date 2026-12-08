@@ -375,6 +375,13 @@ fn (mut s Suite) machine_api() {
 	chk := m.run_checked(m.arena.read_forms('(+ 3 4)')) or { blip.nil_value() }
 	s.eq('run_checked', printer.write(chk), '7')
 
+	// list? walks a multi-element list: its tortoise-hare used to jump into an
+	// element and then cast an integer to a pair.
+	lp := m.run_str("(list? '(1 2 3))") or { blip.nil_value() }
+	s.eq('list? proper list', printer.write(lp), '#t')
+	improper := m.run_str('(list? (cons 1 2))') or { blip.nil_value() }
+	s.eq('list? improper pair', printer.write(improper), '#f')
+
 	// A lenient read tolerates a trailing incomplete form rather than failing,
 	// which is what a REPL line wants as it is being typed.
 	lenient := m.eval_string_lenient('(+ 1 2)') or { blip.nil_value() }

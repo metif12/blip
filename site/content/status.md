@@ -6,7 +6,7 @@
 
 - **Breaking batch** — insertion-order tables plus `sort-table`, verbatim `print` / `println` / bare `display`, opt-in nested `;=>`, and the one-spelling removals (`fn`, `def`, `car`/`cdr`, `begin`, literal `match`).
 - **Macro auto-expansion** — bare macro calls expand at evaluation time, with a self-recursion guard and shadowing rules.
-- **Core shrink (loop/dotimes)** — both are ordinary std macros; the machine and emitter no longer special-case them.
+- **Core shrink (all six)** — `loop`, `dotimes`, `as->`, `cond->`, `struct-out`, `provide` are ordinary std macros; the machine no longer carries them (`provide`/`struct-out` stay no-ops until the modules-as-data design gives them meaning).
 - **Embedded V+JS** — `blip build` writes deterministic bytes; every example is compared machine-vs-node.
 - **Error pipelines** — `Result` combinators plus `use`, `match*`, and `let assert` in std.
 - **Deterministic tooling** — `check` (arity, exhaustiveness, `--strict`), `fmt` fixed point, `doc`, `lsp` parity with `run`.
@@ -31,7 +31,6 @@ Suites run in CI with zero `FAIL` lines, plus the reader probe over every exampl
 
 ## Next
 
-- **Core shrink follow-through** — migrate `as->` / `cond->` / `struct-out` / `provide` to std macros now the expansion mechanism exists (`loop`/`dotimes` are done).
 - **WASM backend** — run blip programs in the browser without a server.
 - **A growing prelude** — every new `lib/std.blip` name is ordinary blip, or the feature is missing.
 

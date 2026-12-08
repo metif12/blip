@@ -886,6 +886,54 @@
       `(loop ,i 0 (< ,i ,n) ,@body)
       (raise (error "dotimes needs a symbol as its loop variable"))))
 
+;; as-> binds a name to the value, then rebinds it to each form's result:
+;;   (as-> 5 x (+ x 1) (* x 2))  =>  12
+;; The forms are built into nested lets with `list`, not quasiquote, so the
+;; macro body needs no helper defined outside it.
+(defmacro as-> (expr name . forms)
+  (if (symbol? name)
+      (letrec ([build (fn (fs)
+                        (if (null? fs)
+                            name
+                            (list 'let (list (list name (car fs)))
+                                  (build (cdr fs)))))])
+        (list 'let (list (list name expr)) (build forms)))
+      (raise (error "as-> needs a symbol as its binding name"))))
+
+;; cond-> threads the value through each form whose test is true:
+;;   (cond-> 5 #t (+ 1) #f (* 2))  =>  6
+;; The threading is done here rather than by expanding to `->`: the emitter
+;; hoists a thread's statements out of expression position, and these forms sit
+;; in `if` branches. This is the same rule -- value first in a call, `(f v)` for
+;; a bare symbol -- applied with list/cons.
+(defmacro cond-> (expr . clauses)
+  (if (odd? (length clauses))
+      (raise (error "cond-> needs test/form pairs"))
+      (let acc (gensym 'cond)
+        (letrec ([thread (fn (v f)
+                           (if (pair? f)
+                               (cons (car f) (cons v (cdr f)))
+                               (list f v)))]
+                  [build (fn (cs)
+                           (if (null? cs)
+                               acc
+                               (list 'let
+                                     (list (list acc (list 'if (car cs)
+                                                           (thread acc (car (cdr cs)))
+                                                           acc)))
+                                     (build (cdr (cdr cs))))))])
+          (list 'let (list (list acc expr)) (build clauses))))))
+
+;; provide and struct-out are documentation forms: no module system consumes
+;; them yet, and the core treated both as no-ops. They are macros so the core
+;; does not carry them, and so the modules-as-data design can give them meaning
+;; without a compiler change. Rest parameters keep the old permissive arity.
+(defmacro provide (. specs) nil)
+
+;; struct-out names a struct's constructor and accessors. Inside `provide` it is
+;; unevaluated data; on its own it stays a no-op, as it was in the core.
+(defmacro struct-out (. names) nil)
+
 ;; ---------------------------------------------------------------- test
 ;; deftest/is/run-tests: the test framework is ordinary blip, not macros.
 ;; Two engine facts force that shape, and both are pinned in tests/unit.v:

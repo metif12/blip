@@ -6,9 +6,9 @@ consumed at emit time (registered in an embedded machine, nothing emitted);
 and re-read, so the emitter only ever sees ordinary forms. `05_pipelines`
 now emits and runs end to end (emit-js: 6 run, 0 refused). `do` is handled
 as a `begin` alias. Struct field access (`(p.x)`, `(p.y := 99)`) and
-mutable struct mutators are emitted. `as->`, `cond->`, `import`,
-`quasiquote`/`unquote` remain refused; `loop`/`dotimes` are std macros now
-and expand before emission.
+mutable struct mutators are emitted. `import`, `quasiquote`/`unquote` remain
+refused; `loop`/`dotimes`/`as->`/`cond->` are std macros now and expand
+before emission.
 
 ## What already exists (machine side)
 

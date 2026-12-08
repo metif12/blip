@@ -148,9 +148,12 @@ closure made in the body sees its own iteration). The machine's
 `transform_loop`/`transform_dotimes`, their dispatch and keyword entries, and
 the emitter's JS-loop fast paths are gone; the emitter compiles the macro
 expansion. `loop_forms` loads the prelude, and `tail_calls`/`binding_forms`
-do too for the cases that need it. Remaining A3 items: `as->`/`cond->`
-(still core, and currently just pipe aliases) and `struct-out`/`provide`
-(modules-as-data).
+do too for the cases that need it. `as->` and `cond->` are macros too:
+`as->` rebinds a name to each form's result, and `cond->` threads through
+each form whose test is true (the machine used to treat both as
+thread-first aliases). `struct-out` and `provide` are no-op std macros too,
+matching their old core behavior and ready for the modules-as-data design
+to give them meaning.
 
 ## Track B — where blip becomes the reference (all agreed)
 

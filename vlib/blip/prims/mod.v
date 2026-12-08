@@ -1066,34 +1066,29 @@ fn prim_rationalp(args []blip.Value) !blip.Value {
 	return tag_is(args[0], .rat)
 }
 
-// list? must reject cyclic lists, so it uses tortoise and hare.
+// list? must reject cyclic lists, so it uses tortoise and hare. Nodes are
+// compared by ADDRESS, not by value: `==` on two &Pair compares their fields,
+// which recurses forever on a cycle and rejects nothing.
 fn prim_listp(args []blip.Value) !blip.Value {
 	if args.len < 1 {
 		return error('list? expects at least 1 argument, got ${args.len}')
 	}
-	if args[0].is_empty_seq() {
-		return blip.boolean(true)
-	}
-	if args[0].tag != .pair {
-		return blip.boolean(false)
-	}
 	mut slow := args[0]
 	mut fast := args[0]
 	for fast.tag == .pair {
-		fast_p := fast.as_pair() or { return error(err.msg()) }
-		if fast_p.cdr.tag != .pair {
+		fast = (fast.as_pair() or { return error(err.msg()) }).cdr
+		if fast.tag != .pair {
 			break
 		}
-		fast = (fast_p.cdr.as_pair() or { return error(err.msg()) }).car
-		if fast.tag == .nil {
-			return blip.boolean(true)
-		}
+		fast = (fast.as_pair() or { return error(err.msg()) }).cdr
 		slow = (slow.as_pair() or { return error(err.msg()) }).cdr
-		if value_eq(fast, slow) {
+		fast_p := fast.as_pair() or { return error(err.msg()) }
+		slow_p := slow.as_pair() or { return error(err.msg()) }
+		if voidptr(fast_p) == voidptr(slow_p) {
 			return blip.boolean(false)
 		}
 	}
-	return blip.boolean((fast.as_pair() or { return error(err.msg()) }).cdr.tag == .nil)
+	return blip.boolean(fast.is_empty_seq())
 }
 
 fn prim_zero(args []blip.Value) !blip.Value {

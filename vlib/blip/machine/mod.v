@@ -2321,8 +2321,8 @@ pub fn special_form(name string) bool {
 	match name {
 		'quote', 'if', 'define', 'set!', 'lambda', 'fn', 'λ', 'begin', 'let', 'let*', 'letrec', 'and',
 		'or', 'when', 'unless', 'cond', 'case', 'use', 'match', 'match*',
-		'import', 'struct', 'struct-out', 'provide', 'require', 'let-assert', 'do', 'time',
-		'assert', '->', '->>', '|>', 'as->', 'cond->', 'def', 'defmacro', 'define/contract', 'try',
+		'import', 'struct', 'require', 'let-assert', 'do', 'time',
+		'assert', '->', '->>', '|>', 'def', 'defmacro', 'define/contract', 'try',
 		'macex', 'macex1', 'defined?' {
 			return true
 		}
@@ -2555,22 +2555,6 @@ fn (mut m Machine) eval_special(name string, id blip.NodeId, kids []blip.NodeId)
 		'struct' {
 			return m.eval_struct(kids)
 		}
-		'struct-out' {
-			// Only meaningful inside `provide`, where it expands to the constructor
-			// and the accessors. On its own it is a no-op that still succeeds, so a
-			// module can `provide` the same names twice without breaking.
-			m.val = blip.nil_value()
-			m.ret()
-			return
-		}
-		'provide' {
-			// `provide` documents a module's interface. Nothing reads it yet, so it
-			// evaluates to nil rather than failing -- an unimplemented export list
-			// should not stop the module loading.
-			m.val = blip.nil_value()
-			m.ret()
-			return
-		}
 		'require' {
 			return m.eval_require(kids)
 		}
@@ -2588,7 +2572,7 @@ fn (mut m Machine) eval_special(name string, id blip.NodeId, kids []blip.NodeId)
 			m.goto(kids[1])
 			return
 		}
-		'->', '->>', '|>', 'as->', 'cond->' {
+		'->', '->>', '|>' {
 			return m.eval_pipe(name, kids)
 		}
 		else {
@@ -2648,7 +2632,7 @@ fn (m &Machine) is_pipe_head(n blip.NodeId) bool {
 		return false
 	}
 	h := m.arena.node(kids[0])
-	return h.tag == .sym && h.value in ['->', '->>', '|>', 'as->', 'cond->']
+	return h.tag == .sym && h.value in ['->', '->>', '|>']
 }
 
 // pipe_one threads `acc` through one step under `mode`.

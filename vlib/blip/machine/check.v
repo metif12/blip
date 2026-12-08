@@ -494,7 +494,7 @@ fn (mut m Machine) check_form(id blip.NodeId, env map[string]string, ret string,
 			}
 			return 'any'
 		}
-		'and', 'or', 'unless', '->', '->>', '|>', 'as->', 'cond->', 'use', 'defined?' {
+		'and', 'or', 'unless', '->', '->>', '|>', 'use', 'defined?' {
 			for a in args {
 				m.check_form(a, env, ret, sigs, mut diags)
 			}
@@ -509,7 +509,7 @@ fn (mut m Machine) check_form(id blip.NodeId, env map[string]string, ret string,
 			m.check_diag(id, '`${head}` was removed in v2; use ${canon}', mut diags)
 			return 'any'
 		}
-		'struct', 'struct-out', 'defmacro', 'macex', 'macex1', 'require', 'provide', 'import',
+		'struct', 'defmacro', 'macex', 'macex1', 'require', 'import',
 		'let-assert' {
 			return 'any'
 		}

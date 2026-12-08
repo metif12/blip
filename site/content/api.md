@@ -945,6 +945,34 @@ binding, so a closure made in the body sees that iteration's i.
 
 dotimes runs its body for i = 0 to n-1.
 
+## as->
+
+as-> binds a name to the value, then rebinds it to each form's result:
+(as-> 5 x (+ x 1) (* x 2))  =>  12
+The forms are built into nested lets with `list`, not quasiquote, so the
+macro body needs no helper defined outside it.
+
+## cond->
+
+cond-> threads the value through each form whose test is true:
+(cond-> 5 #t (+ 1) #f (* 2))  =>  6
+The threading is done here rather than by expanding to `->`: the emitter
+hoists a thread's statements out of expression position, and these forms sit
+in `if` branches. This is the same rule -- value first in a call, `(f v)` for
+a bare symbol -- applied with list/cons.
+
+## provide
+
+provide and struct-out are documentation forms: no module system consumes
+them yet, and the core treated both as no-ops. They are macros so the core
+does not carry them, and so the modules-as-data design can give them meaning
+without a compiler change. Rest parameters keep the old permissive arity.
+
+## struct-out
+
+struct-out names a struct's constructor and accessors. Inside `provide` it is
+unevaluated data; on its own it stays a no-op, as it was in the core.
+
 ## *tests*
 
 ---------------------------------------------------------------- test
