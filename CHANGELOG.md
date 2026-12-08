@@ -4,6 +4,22 @@ Recent changes and the work behind them, newest first. Each entry names its
 gate: a change without a test that fails without it does not land. The plan
 lives in `docs/010-roadmap.md`; this file is the record.
 
+### G4 shim: no backquotes in the generated POSIX sh
+
+- Every shimmed invocation died under dash with
+  `.../thome/bin/blip: 1: Syntax error: end of file unexpected`, failing
+  the four G4 pin checks. The installed binaries were fine (valid ELFs
+  that run directly); the shim never parsed: `shim_sh` quoted its
+  no-version hint with backquotes inside a double-quoted `echo`, which
+  dash reads as command substitution (`<version>` lexes as a redirect),
+  and the error names the running script. The hint and the header
+  comment now avoid backquotes entirely -- single quotes cannot appear
+  there, they would end the V raw string -- and the doc comment records
+  the invariant. Gate: `project` gains `G4 shim resolves default` (red
+  without the fix, green with it) plus direct `G4 installed <v> runs`
+  records proving the install healthy, and `unit` pins the shim
+  backquote-free.
+
 ### Nix image: evict the base's git-minimal before installing git
 
 - `docker-images` failed only on the Nix image at `nix-env -iA

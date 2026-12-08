@@ -1412,6 +1412,9 @@ fn (mut s Suite) toolchain_pins() {
 	sh := toolchain.shim_sh(th, 'blip')
 	s.record('toolchain sh shim resolves', sh.contains('BLIP_VERSION') && sh.contains('.blip-version')
 		&& sh.contains('/default') && sh.contains('/versions/'), 'three levels')
+	// No backquotes anywhere in the POSIX shim: inside double quotes dash
+	// parses them as command substitution and the whole shim stops parsing.
+	s.record('toolchain sh shim is backquote-free', !sh.contains('`'), 'dash-safe')
 	bat := toolchain.shim_bat(th, 'blip.exe')
 	s.record('toolchain bat shim resolves', bat.contains('BLIP_VERSION')
 		&& bat.contains('.blip-version') && bat.contains('default'), 'three levels')

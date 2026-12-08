@@ -223,6 +223,14 @@ fn main() {
 	s.record('G4 install 0.2.0-fixture', i2.exit_code == 0, snippet(i2.output))
 	s.record('G4 lib snapshots beside the binary',
 		os.exists(os.join_path(thome, 'versions/0.2.0-fixture/lib/std.blip')), 'std.blip')
+	// The installed binaries must run on their own: a shim failure after
+	// this point is the shim's, not a corrupt install.
+	b1 := os.exec([os.join_path(thome, 'versions/0.1.0/${bin_name}'), 'version'])
+	s.record('G4 installed 0.1.0 runs', b1.exit_code == 0 && b1.output.contains('blip 0.1.0'),
+		snippet(b1.output))
+	b2 := os.exec([os.join_path(thome, 'versions/0.2.0-fixture/${bin_name}'), 'version'])
+	s.record('G4 installed 0.2.0-fixture runs',
+		b2.exit_code == 0 && b2.output.contains('0.2.0-fixture'), snippet(b2.output))
 	os.chdir(base) or {}
 	os.mkdir_all('projA/sub') or {}
 	os.mkdir_all('projB') or {}
@@ -238,6 +246,13 @@ fn main() {
 	shim := os.exec([blip_bin, 'toolchain', 'shim'])
 	s.record('G4 shim installs', shim.exit_code == 0, snippet(shim.output))
 	os.setenv('PATH', os.join_path(thome, 'bin') + os.path_delimiter + os.getenv('PATH'), true)
+	// The shim itself must parse: an unpinned directory resolves the
+	// default through it. (A dash `Syntax error` here is the shim, not
+	// the install -- the binaries above already run on their own.)
+	os.chdir(base) or {}
+	vd := blip_version()
+	s.record('G4 shim resolves default', vd.exit_code == 0 && vd.output.contains('blip 0.1.0'),
+		snippet(vd.output))
 	os.chdir(os.join_path(base, 'projA')) or {}
 	va := blip_version()
 	s.record('G4 pin selects A', va.exit_code == 0 && va.output.contains('0.2.0-fixture'),
