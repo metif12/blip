@@ -8,7 +8,6 @@ import strconv
 import blip
 import blip.host
 import blip.prims
-import blip.printer
 import blip.reader
 
 fn (mut m Machine) transform_match_star(kids []blip.NodeId) blip.NodeId {
@@ -552,82 +551,6 @@ fn (mut m Machine) cond_from(items []blip.NodeId) blip.NodeId {
 	return m.node_of('if', [clause[0], m.make_begin(clause[1..]), rest])
 }
 
-// loop is a named let: (loop name init body...) has the same shape as
-// (let ([name init]) body...), and transform_let_at already builds the lambda
-// application. Binding the name in the new frame is what makes the body able to
-// refer to itself.
-// stability: internal
-pub fn (mut m Machine) transform_loop(kids []blip.NodeId) blip.NodeId {
-	// (loop name init test body...) has a DIFFERENT shape from let -- the name
-	// and init are separate arguments, not a binding list -- so it cannot share
-	// let's transform.
-	//
-	// It is a named let, whose standard definition is:
-	//
-	//   (let name ([name init]) body)
-	//     =>  (letrec ([name (lambda (name) body)]) (name init))
-	//
-	// The inner lambda shadows `name` with itself, which is what lets the body
-	// call `(name ...)` again. Without that self-binding the loop body would
-	// refer to a dead binding and the first recursive call would fail.
-	if kids.len < 4 {
-		return m.make_begin(kids[2..])
-	}
-	name := kids[1]
-	init := kids[2]
-	test := kids[3]
-
-	// `(loop i 0 ...)` names the variable `i`, and the loop function needs a
-	// different name, or the body's `(f i)` would resolve `f` to the integer
-	// parameter rather than the closure.
-	fnname := m.sym_node(m.fresh('loop'))
-
-	// The body has to advance the variable AND call itself, otherwise the
-	// transform runs the body exactly once and returns. Both go at the end of
-	// the body, and the call is in tail position of the lambda, so TCO still
-	// holds: a million iterations use one frame.
-	mut stmts := []blip.NodeId{}
-	mut bi := 4
-	for bi < kids.len {
-		stmts << kids[bi]
-		bi++
-	}
-	stmts << m.node_of('set!', [name, m.call_node(m.sym_node('+'), [name, m.int_node(1)])])
-	stmts << m.call_node(fnname, [name])
-	body := m.make_begin(stmts)
-
-	// (lambda (name) (if test body nil))
-	inner := m.node_of('if', [test, body, m.nil_node()])
-	lam := m.node_of('fn', [m.list_of([name]), inner])
-
-	// (letrec ([f lam]) (f init))
-	bindform := m.list_of([fnname, lam])
-	letrec := m.node_of('letrec', [m.list_of([bindform]), m.call_node(fnname, [init])])
-	return letrec
-}
-
-// dotimes => (loop i 0 (< i n) body...)
-// stability: internal
-pub fn (mut m Machine) transform_dotimes(kids []blip.NodeId) !blip.NodeId {
-	if kids.len < 3 {
-		return error('dotimes needs a loop variable and a count')
-	}
-	loopvar := m.arena.node(kids[1])
-	if loopvar.tag != .sym {
-		return error('dotimes needs a symbol as its loop variable, got ${printer.write_datum(m.arena, kids[1])}')
-	}
-	lt := m.call_node(m.sym_node('<'), [kids[1], kids[2]])
-	mut items := []blip.NodeId{}
-	items << kids[1]
-	items << m.int_node(0)
-	items << lt
-	mut i := 3
-	for i < kids.len {
-		items << kids[i]
-		i++
-	}
-	return m.node_of('loop', items)
-}
 
 // binding_name extracts the name of a binding form: either a bare symbol or the
 // head of (name expr). A lambda parameter list needs the NAME, not the form, so

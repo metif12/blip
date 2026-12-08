@@ -438,15 +438,10 @@ fn (mut s Suite) machine_nodes() {
 	n4 := m.transform_cond(m.arena.kids(cond.forms[0]))
 	s.record('transform_cond returns a node', n4 > 0, 'node ${n4}')
 
-	lp := m.arena.read_forms('(loop ([i 0]) [i 10] i)')
-	n6 := m.transform_loop(m.arena.kids(lp.forms[0]))
-	s.record('transform_loop returns a node', n6 > 0, 'node ${n6}')
-
-	// dotimes takes its loop variable as a symbol and the count separately:
-	// (dotimes i 3 body). The parenthesised spelling is not this form.
-	dt := m.arena.read_forms('(dotimes i 3 i)')
-	n7 := m.transform_dotimes(m.arena.kids(dt.forms[0])) or { blip.NodeId(0) }
-	s.record('transform_dotimes returns a node', n7 > 0, 'node ${n7}')
+	// loop and dotimes left the core in v2 (roadmap A3): they are ordinary
+	// std macros now, pinned end-to-end by tests/loop_forms.v.
+	s.record('loop is not a special form', !machine.special_form('loop'), 'std macro')
+	s.record('dotimes is not a special form', !machine.special_form('dotimes'), 'std macro')
 
 	// migrate rewrites v1 spellings to v2 canonical forms. Each case pins
 	// the exact output text: a rename that drifts silently is the failure

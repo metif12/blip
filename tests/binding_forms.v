@@ -80,12 +80,28 @@ fn (mut s Suite) check(label string, src string, expected string) {
 // just as broken as one that succeeds, and "returns an error" alone would accept
 // a crash with an empty message. An empty `want` means "any message".
 fn (mut s Suite) check_err(label string, src string, want string) {
+	s.check_err_with(label, src, want, false)
+}
+
+// check_err_std is check_err with the standard library loaded, for forms that
+// are std macros now (loop, dotimes) rather than machine special forms.
+fn (mut s Suite) check_err_std(label string, src string, want string) {
+	s.check_err_with(label, src, want, true)
+}
+
+fn (mut s Suite) check_err_with(label string, src string, want string, load_std bool) {
 	res := reader.read_all(src)
 	if res.diags.len > 0 {
 		s.fail(label, '${res.diags.len} read errors')
 		return
 	}
 	mut m := machine.new_machine(&res.arena)
+	if load_std {
+		m.load('lib/std.blip') or {
+			s.fail(label, 'prelude: ${err.msg()}')
+			return
+		}
+	}
 	m.run(res.forms) or {
 		msg := err.msg()
 		if want != '' && !msg.contains(want) {
@@ -298,7 +314,7 @@ fn main() {
 	s.check('equal? on symbols', "(equal? 'a 'b)", '#f')
 	s.check('equal? on strings', '(equal? "x" "x")', '#t')
 
-	s.check_err('dotimes without a symbol', '(dotimes 3 (print 1))', 'symbol as its loop variable')
+	s.check_err_std('dotimes without a symbol', '(dotimes 3 (print 1))', 'symbol as its loop variable')
 	s.check_err('unbound identifier', '(nope 1)', 'unbound identifier')
 	s.check_err('a binding value sees the enclosing scope, not the new one',
 		'(let ([a 1] [b (a 2)]) b)', 'unbound identifier: a')

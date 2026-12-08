@@ -142,6 +142,16 @@ silently nil-ing. The core-shrink items themselves (moving `loop`/
 `dotimes`/`cond` branches/`as->` out of core) remain to be written as
 std macros; the macro mechanism they depend on is now in place.
 
+**Done (2026-12-08):** `loop` and `dotimes` are ordinary `lib/std.blip`
+macros (`letrec` plus recursion; each iteration gets a fresh binding, so a
+closure made in the body sees its own iteration). The machine's
+`transform_loop`/`transform_dotimes`, their dispatch and keyword entries, and
+the emitter's JS-loop fast paths are gone; the emitter compiles the macro
+expansion. `loop_forms` loads the prelude, and `tail_calls`/`binding_forms`
+do too for the cases that need it. Remaining A3 items: `as->`/`cond->`
+(still core, and currently just pipe aliases) and `struct-out`/`provide`
+(modules-as-data).
+
 ## Track B — where blip becomes the reference (all agreed)
 
 Not one per release anymore: all five land in v2, each behind a flag

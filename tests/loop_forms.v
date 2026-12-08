@@ -12,6 +12,10 @@ fn check(label string, src string, want string) {
 		return
 	}
 	mut m := machine.new_machine(&res.arena)
+	m.load('lib/std.blip') or {
+		println('FAIL ${label}: prelude ${err.msg()}')
+		return
+	}
 	v := m.run(res.forms) or {
 		println('FAIL ${label}: ${err.msg()}')
 		return

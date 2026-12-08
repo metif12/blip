@@ -928,6 +928,23 @@ name a program writes stays the name that reads well at the call site.
 *debug* is a variable, not a special form, so a program can rebind it and a
 macro that reads it keeps working.
 
+## loop
+
+---------------------------------------------------------------- macros
+
+These are ordinary macros, not special forms. A bare macro call expands
+before evaluation, so the core keeps only what a macro cannot express.
+loop is named iteration with an implicit +1 step:
+(loop i 0 (< i 5) body...)
+runs body for i = 0..4. The test is checked first, and the body sees the
+current i. The expansion is the named-let shape, with a gensym so the
+helper cannot capture a name from the caller. Each iteration gets a fresh
+binding, so a closure made in the body sees that iteration's i.
+
+## dotimes
+
+dotimes runs its body for i = 0 to n-1.
+
 ## *tests*
 
 ---------------------------------------------------------------- test

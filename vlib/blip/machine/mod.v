@@ -2320,7 +2320,7 @@ fn (mut m Machine) call_primitive(name string, args []blip.Value) ! {
 pub fn special_form(name string) bool {
 	match name {
 		'quote', 'if', 'define', 'set!', 'lambda', 'fn', 'λ', 'begin', 'let', 'let*', 'letrec', 'and',
-		'or', 'when', 'unless', 'cond', 'case', 'loop', 'dotimes', 'use', 'match', 'match*',
+		'or', 'when', 'unless', 'cond', 'case', 'use', 'match', 'match*',
 		'import', 'struct', 'struct-out', 'provide', 'require', 'let-assert', 'do', 'time',
 		'assert', '->', '->>', '|>', 'as->', 'cond->', 'def', 'defmacro', 'define/contract', 'try',
 		'macex', 'macex1', 'defined?' {
@@ -2523,15 +2523,6 @@ fn (mut m Machine) eval_special(name string, id blip.NodeId, kids []blip.NodeId)
 			// with destructuring. Recipe: (case X [(a b) v] ...)
 			// becomes (match X [(list a b) v] ...).
 			return error('`case` was removed in v2; use `match` with literal patterns')
-		}
-		'loop' {
-			if kids.len < 2 {
-				return error('loop needs a variable: (loop i 0 test body...)')
-			}
-			m.goto(m.transform_loop(kids))
-		}
-		'dotimes' {
-			m.goto(m.transform_dotimes(kids)!)
 		}
 		'use' {
 			return m.eval_use(kids)

@@ -858,6 +858,34 @@
 ;; macro that reads it keeps working.
 (def *debug* #f)
 
+;; ---------------------------------------------------------------- macros
+;;
+;; These are ordinary macros, not special forms. A bare macro call expands
+;; before evaluation, so the core keeps only what a macro cannot express.
+
+;; loop is named iteration with an implicit +1 step:
+;;   (loop i 0 (< i 5) body...)
+;; runs body for i = 0..4. The test is checked first, and the body sees the
+;; current i. The expansion is the named-let shape, with a gensym so the
+;; helper cannot capture a name from the caller. Each iteration gets a fresh
+;; binding, so a closure made in the body sees that iteration's i.
+(defmacro loop (name init test . body)
+  (if (symbol? name)
+      (let recur (gensym 'loop)
+        `(letrec ([,recur (fn (,name)
+                            (if ,test
+                                (begin ,@body
+                                       (,recur (+ ,name 1)))
+                                nil))])
+           (,recur ,init)))
+      (raise (error "loop needs a symbol as its variable"))))
+
+;; dotimes runs its body for i = 0 to n-1.
+(defmacro dotimes (i n . body)
+  (if (symbol? i)
+      `(loop ,i 0 (< ,i ,n) ,@body)
+      (raise (error "dotimes needs a symbol as its loop variable"))))
+
 ;; ---------------------------------------------------------------- test
 ;; deftest/is/run-tests: the test framework is ordinary blip, not macros.
 ;; Two engine facts force that shape, and both are pinned in tests/unit.v:

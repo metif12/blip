@@ -471,57 +471,6 @@ fn (mut e Emitter) special(name string, id reader.NodeId, kids []reader.NodeId) 
 		e.emit('${e.defined_probe(kids)};')
 		return true
 	}
-	// `dotimes` is a real loop, not a recursive call, so it becomes a real
-	// JavaScript loop. `i` runs 0 to n-1 inclusive, which is what
-	// `(dotimes i 5 (set! s (+ s i)))` summing to 0+1+2+3+4 = 10 asserts.
-	//
-	// The name and the count are SEPARATE arguments -- `(dotimes i 5 body...)`,
-	// the same shape `loop` uses, not a binding list. Reading them as a binding
-	// list gives no children for the symbol `i` and the guard below refuses.
-	if name == 'dotimes' {
-		name_d := e.node(kids[1])
-		if kids.len >= 4 && name_d.tag == .sym {
-			var_name := e.mangle_name(name_d.value)
-			bound := e.value(kids[2])
-			e.emit('for (let ${var_name} = 0; blip_truthy(blip.lt(${var_name}, ${bound})); ${var_name} = blip.add(${var_name}, 1)) {')
-			e.depth++
-			for b in kids[3..] {
-				e.stmt(b)
-			}
-			e.depth--
-			e.emit('}')
-			return true
-		}
-		e.refuse('dotimes')
-		return true
-	}
-	// `loop` is a real loop, not a call, so it becomes a real JavaScript loop.
-	//
-	// The increment rule is READ OUT OF THE MACHINE rather than guessed:
-	// `transform_loop` appends `(set! name (+ name 1))` after the body and then
-	// tail-calls, and it wraps the whole thing in `(if test body nil)` so the
-	// TEST IS CHECKED FIRST. That is why `(loop i 0 (< i 5) (set! s (+ s i)))`
-	// sums 0+1+2+3+4, and why `(loop i 0 #f 7)` returns nil without ever running
-	// a body. Neither is visible from the form's surface, and a guessed `for`
-	// would get both wrong.
-	if name == 'loop' {
-		name_d := e.node(kids[1])
-		if kids.len >= 4 && name_d.tag == .sym {
-			var_name := e.mangle_name(name_d.value)
-			e.emit('let ${var_name} = ${e.value(kids[2])};')
-			e.emit('while (blip_truthy(${e.value(kids[3])})) {')
-			e.depth++
-			for b in kids[4..] {
-				e.stmt(b)
-			}
-			e.emit('${var_name} = blip.add(${var_name}, 1);')
-			e.depth--
-			e.emit('}')
-			return true
-		}
-		e.refuse('loop')
-		return true
-	}
 	// `(struct Point (x y))` defines a constructor, a predicate and one accessor
 	// per field -- which is what `eval_struct` generates on the blip side
 	// (vlib/blip/machine/mod.v). Emitting the constructor as a plain function is
@@ -552,7 +501,7 @@ fn (mut e Emitter) special(name string, id reader.NodeId, kids []reader.NodeId) 
 // needs them GONE from this list to reach `special` at all -- a name listed here
 // is skipped before the special-form dispatch runs, so a top-level `match` used
 // to emit nothing and look like a silent success.
-const unsupported_forms = ['loop', 'dotimes', 'struct', 'as->', 'cond->', 'import', 'quasiquote',
+const unsupported_forms = ['struct', 'as->', 'cond->', 'import', 'quasiquote',
 	'unquote', 'unquote-splicing', 'yield', 'veb-route']
 
 fn (mut e Emitter) emit_define(kids []reader.NodeId) {

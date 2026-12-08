@@ -17,12 +17,28 @@ import blip.printer
 import blip.reader
 
 fn check(label string, src string, expected string) {
+	check_with(label, src, expected, false)
+}
+
+// check_std is check with the standard library loaded, for forms that are std
+// macros now (loop, dotimes) rather than machine special forms.
+fn check_std(label string, src string, expected string) {
+	check_with(label, src, expected, true)
+}
+
+fn check_with(label string, src string, expected string, load_std bool) {
 	res := reader.read_all(src)
 	if res.diags.len > 0 {
 		println('FAIL ${label}: ${res.diags.len} read errors')
 		return
 	}
 	mut m := machine.new_machine(&res.arena)
+	if load_std {
+		m.load('lib/std.blip') or {
+			println('FAIL ${label}: prelude ${err.msg()}')
+			return
+		}
+	}
 	got := m.run(res.forms) or {
 		println('FAIL ${label}: ${err.msg()}')
 		return
@@ -194,8 +210,8 @@ fn main() {
 			}
 		}
 	}
-	check('loop', '(loop i 0 (< i 5) (print i)) 7', '7')
-	check('dotimes', '(dotimes i 3 (print i)) 8', '8')
+	check_std('loop', '(loop i 0 (< i 5) (print i)) 7', '7')
+	check_std('dotimes', '(dotimes i 3 (print i)) 8', '8')
 	check('and-short', '(and 1 #f 3)', '#f')
 	check('and-value', '(and 1 2 3)', '3')
 	check('or-value', '(or #f #f 7)', '7')
