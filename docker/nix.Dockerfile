@@ -18,14 +18,21 @@
 
 FROM nixos/nix:latest
 
-# One `nix-env -iA` per package, in a shell loop.
+# Evict the base image's git-minimal before installing full git.
 #
-# `nix-env -iA nixpkgs.gcc nixpkgs.gnumake` in one call installs some of them
-# and silently skips the rest -- `make` was missing from the default profile
-# afterwards while `git` and `curl` were there, which is the failure this loop
-# is written to avoid. git and gnumake are here because V is built from
-# source on this image (see below), not downloaded.
+# `nixos/nix` ships git-minimal in its default profile, and this image needs
+# full `nixpkgs.git` (parity with the Alpine image, which installs git).
+# Both provide bin/git, so installing on top dies with `error: Unable to
+# build profile. There is a conflict for the following files` -- with SKEWED
+# versions on the two sides, because the profile's git-minimal is pinned at
+# the channel the base image was built from while `nix-channel --update`
+# moves the requested git forward. Same-name reinstalls (curl below is also
+# preinstalled) upgrade in place; only the different-name git/git-minimal
+# pair collides, so only it needs evicting. The `if` keeps this a no-op on a
+# future base that stops shipping git-minimal. git and gnumake are here
+# because V is built from source on this image (see below), not downloaded.
 RUN nix-channel --update \
+    && if nix-env -q | grep -q git-minimal; then nix-env -e 'git-minimal.*'; fi \
     && nix-env -iA \
         nixpkgs.gcc \
         nixpkgs.gnumake \

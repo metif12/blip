@@ -4,6 +4,26 @@ Recent changes and the work behind them, newest first. Each entry names its
 gate: a change without a test that fails without it does not land. The plan
 lives in `docs/010-roadmap.md`; this file is the record.
 
+### Nix image: evict the base's git-minimal before installing git
+
+- `docker-images` failed only on the Nix image at `nix-env -iA
+  nixpkgs.gcc ...`: `error: Unable to build profile. There is a conflict`
+  between `...-git-2.56.1/bin/git` and `...-git-minimal-2.56.0/bin/git`.
+  The skew is the tell: the git-minimal side is pinned at the channel the
+  `nixos/nix:latest` base was built from (its default profile ships
+  `git-minimal`, verified live: `nix-env -q` on the base lists it), while
+  `nix-channel --update` moves the requested `nixpkgs.git` forward. A
+  requested package dragging git-minimal in as a dependency would version
+  it with the fresh channel, not skew it -- so the collision is the stale
+  profile entry, not the install set. `docker/nix.Dockerfile` now evicts
+  anything git-minimal-shaped first, guarded (`if nix-env -q | grep -q...`)
+  so a future base without it stays green; full `nixpkgs.git` is kept for
+  parity with the Alpine image rather than downgrading to gitMinimal.
+  Gate: the guarded evict was run both ways against the real base image
+  (present: uninstalls `git-minimal`, exit 0; absent: no-op, exit 0); full
+  proof is the `docker-images` job, which runs on every push to main and
+  every PR.
+
 ### V 0.5.3 toolchain, `os.exec` everywhere, docs as site entries
 
 - Stock V moves 0.5.2 (`7647ce1`) to 0.5.3 (`c53fad0`; V3 is the default
@@ -447,11 +467,12 @@ byte-identical).
 - CI now builds and runs three more gates: `multi_use`, `value_to_datum`,
   `macros_gate` — previously run by hand only, which made the docs' suite
   lists lie about what was actually enforced.
-- Known-open, verified from the same run's logs: `docker-images` fails only
-  on the Nix image, at `nix-env -iA nixpkgs.gcc ...` (`error: Unable to
-  build profile. There is a conflict...`); the Alpine and Debian images get
-  deep into the V build. Not fixed in this change — needs its own
-  investigation of which packages collide on the current `nixos/nix:latest`.
+- Fixed (see the `git-minimal` entry at the top of this file): the collision
+  was the `nixos/nix:latest` base image's own `git-minimal` in its default
+  profile versus the requested `nixpkgs.git` — version-skewed because the
+  profile entry predates `nix-channel --update`. The Dockerfile now evicts
+  it, guarded, before installing. The Alpine and Debian images were already
+  deep into the V build.
 
 ### Generated prims were read from a different V build (`gen_math.v` header hash)
 
