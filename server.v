@@ -65,13 +65,13 @@ pub fn (mut app App) api_run(mut ctx Context) veb.Result {
 	m.src_text = code
 	m.run_str(code) or {
 		return ctx.json(RunResponse{
-			output: h.lines().join('\n')
+			output: h.transcript()
 			error:  err.msg()
 			ran:    false
 		})
 	}
 	return ctx.json(RunResponse{
-		output: h.lines().join('\n')
+		output: h.transcript()
 		ran:    true
 	})
 }

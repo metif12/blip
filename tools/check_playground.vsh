@@ -20,7 +20,7 @@ fn main() {
 	mut fails := 0
 
 	resp := http.post_form('http://localhost:8080/api/run', {
-		'code': '(println "hello, world")'
+		'code': '(print "hello, world")'
 	}) or {
 		eprintln('api/run unreachable: ${err.msg()}')
 		p.signal_kill()
