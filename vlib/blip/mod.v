@@ -7,13 +7,17 @@ module blip
 // documentation (src/gc_probe.v, src/bench_value.v, tools/sumtype_local.v):
 //
 //  1. A boxed sum type cannot represent a pair. `struct cons_v { tail Lst }` is
-//     rejected as `invalid recursive struct`, and a sum-type variant field
-//     cannot be initialised from a local at all. The representation V would
-//     hand us for free does not exist.
+//     still rejected on V 0.5.3 (the diagnostic now says to use `&Lst` or
+//     `[]Lst` to break the cycle). A sum-type variant field initialised from a
+//     local was also rejected on 0.5.2, but that checker bug is fixed in 0.5.3.
+//     The representation V would hand us for free still does not exist: a
+//     recursive pair needs indirection.
 //
-//  2. A `voidptr` field is not a GC root. An object reachable only through one
-//     is collected: a 2,000,000-cell cons chain walked 25 cells. So the payload
-//     must be a TYPED reference.
+//  2. A `voidptr` field is not a declared GC root. On V 0.5.2 an object
+//     reachable only through one was collected: a 2,000,000-cell cons chain
+//     walked 25 cells. Re-checked on 0.5.3, the chain survives because structs
+//     are scanned conservatively under Boehm, but a `voidptr` still says
+//     nothing to the GC. So the payload is a TYPED reference.
 //
 //  3. `&T` fields trigger V's reference and aliasing rules hard enough that
 //     walking a linked list of them is not writable: `cur = cur.parent` is
@@ -54,9 +58,10 @@ pub const no_node = NodeId(-1)
 
 // Anything a Value can point at.
 //
-// The method is REQUIRED. A method-less marker interface holding a struct
-// compiles and then dies with `invalid memory access` in both dev and -prod
-// builds on V 0.5.2.
+// The method is kept as a guard. On V 0.5.2 a method-less marker interface
+// holding a struct compiled and then died with `invalid memory access` in both
+// dev and -prod builds; a re-check on V 0.5.3 did not reproduce that, but the
+// method costs nothing.
 pub interface Payload {
 	payload_tag() Tag
 }

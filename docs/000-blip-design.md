@@ -386,7 +386,9 @@ one heap allocation and one pointer chase per scalar, in the innermost loop.
 
 This turned out to be decided by the language rather than by measurement, so this
 section now records findings rather than a proposal. All four were verified on
-V 0.5.2 (the v3-line compiler) by the programs in `src/`.
+V 0.5.2 (the v3-line compiler) by the programs in `src/`; they were re-checked on
+V 0.5.3 on 2026-12-08. Findings 2-4 no longer reproduce; finding 1 still rejects,
+with a clearer diagnostic.
 
 **Finding 1 — a boxed sum type cannot represent a pair.** A variant struct
 holding the sum type by value is rejected outright:
@@ -400,6 +402,11 @@ struct cons_v { head int
 A Lisp's cons cell is recursive by definition, so the boxed sum type would need
 a second layer of indirection — an allocation *on top of* the boxing.
 
+The rejection stands on V 0.5.3, with a more explicit message: the sum type
+cannot be defined recursively because the field closes the cycle, and the
+diagnostic suggests `&Lst` or `[]Lst` to break it. That is a deliberate
+limitation with a fix, not a confusing checker error.
+
 **Finding 2 — a sum-type variant field cannot be initialised from a local at
 all.** No loop, no recursion, nothing unusual:
 
@@ -409,16 +416,28 @@ v := cons_v{head: x}
 // error: `x` evaluated but not used
 ```
 
-A plain non-sum struct with the identical shape compiles and runs, so this is
+A plain non-sum struct with the identical shape compiles and runs, so this was
 sum-type specific. Possibly a checker bug, and worth reporting upstream, but it
-is a blocker today. This alone rules out the representation V would hand us for
-free.
+was a blocker at the time. This alone ruled out the representation V would hand
+us for free.
+
+Re-checked on V 0.5.3: **fixed.** The same shape (`IntV{n: x}` on a valid sum
+type) compiles and runs, so the checker bug is gone and this no longer rules out
+anything by itself.
 
 **Finding 3 — a `voidptr` field is not a GC root.** This was the original design
 (`o voidptr` holding `&Pair`), and it silently corrupted programs. Measured with
 `src/gc_probe.v`: build a 2,000,000-cell cons chain, churn the heap with 200,000
 allocations, then walk it. **25 cells survived.** V derives GC roots from typed
 fields; a `voidptr` does not declare what it points at.
+
+Re-checked on V 0.5.3: the failure no longer reproduces. A chain linked only
+through `next voidptr`, with heap churn and a forced collection, walks all
+2,000,000 cells under both the default GC and `-gc boehm`. Structs are allocated
+with scanned memory and Boehm scans heap objects conservatively, so it follows
+`voidptr` fields in practice. The typed interface is still the principled
+choice: a declared root under any collector, including a precise one, rather
+than a pointer that survives only by conservative scanning.
 
 The fix is that the payload must be a *typed* reference:
 
@@ -447,6 +466,10 @@ an interface field is a real root. Same probe, after the change:
 compiles, then dies with `invalid memory access` in both dev and `-prod` builds.
 Adding one method fixes it, so `Payload` keeps `payload_tag()`. This is worth
 remembering for any V interface used as a tagged union.
+
+Re-checked on V 0.5.3: not reproduced, with marker interfaces holding both a
+struct and a `&struct`, in dev and `-prod`, after forced collection. The exact
+0.5.2 trigger was not recorded; the one method stays because it costs nothing.
 
 Note `@[packed]` is also absent: packing forces byte alignment, which misaligns
 the pointer inside the interface field.

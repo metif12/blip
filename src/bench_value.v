@@ -4,7 +4,8 @@ module main
 //
 // The design doc framed this as "boxed sum type vs packed tagged struct vs raw
 // union, measure and decide". Measurement turned out to be beside the point:
-// two of the three cannot be written at all on V 0.5.2.
+// two of the three cannot be written at all on V 0.5.2 (A2 works on V 0.5.3;
+// re-checked 2026-12-08).
 //
 // A) BOXED SUM TYPE -- excluded, twice over.
 //
@@ -16,18 +17,20 @@ module main
 //
 //        A Lisp's cons cell is recursive by definition, so a boxed sum type
 //        cannot represent a pair without a second layer of indirection -- an
-//        allocation on top of the boxing.
+//        allocation on top of the boxing. Still rejected on V 0.5.3, now with
+//        a diagnostic suggesting `&Lst` or `[]Lst`.
 //
-//    A2. Worse, a sum-type variant field cannot be initialised from a local at
-//        all. No loop, no recursion, nothing unusual:
+//    A2. On V 0.5.2, a sum-type variant field could not be initialised from a
+//        local at all. No loop, no recursion, nothing unusual:
 //
 //         x := 7
 //         v := cons_v{head: x}
 //         error: `x` evaluated but not used
 //
-//        A plain non-sum struct with the identical shape compiles and runs, so
-//        this is sum-type specific. Possibly a checker bug -- worth reporting
-//        upstream -- but either way it is a blocker today.
+//        A plain non-sum struct with the identical shape compiled and ran, so
+//        it was sum-type specific -- a checker bug. Re-checked on V 0.5.3
+//        (2026-12-08): the same program compiles and runs, so A2 no longer
+//        blocks anything.
 //
 // C) RAW V UNION -- excluded.
 //
@@ -43,13 +46,13 @@ module main
 //    just the packed struct with extra `unsafe` on every member read (V also
 //    makes union fields immutable and requires unsafe to read any of them).
 //
-// B) PACKED TAGGED STRUCT -- chosen, by elimination. src/blip/value.v.
+// B) PACKED TAGGED STRUCT -- chosen, by elimination. vlib/blip/mod.v.
 //
 // What is left worth measuring is B against the other idiomatic V option for a
 // dynamic value: an interface. So that is what this benchmarks.
 //
-// Verified on V 0.5.2, the v3-line compiler in this checkout. Re-check A2 and C
-// against upstream V 0.4.x before treating them as settled.
+// Verified on V 0.5.2. Re-checked A1 and A2 on V 0.5.3 (2026-12-08): A1 still
+// rejects, A2 now compiles. C has not been re-checked.
 //
 // Run:  v -prod -o bench_value.exe src/bench_value.v && bench_value.exe
 
@@ -99,8 +102,8 @@ fn bench(label string, f fn () i64) i64 {
 // and produced an impossible 20-hour "runtime" for a 1M-iteration loop.
 
 // ---- B: packed tagged struct -----------------------------------------------
-// src/blip/value.v. Scalars inline in typed fields; heap payloads behind a
-// voidptr. 32 bytes for any datum.
+// vlib/blip/mod.v. Scalars inline in typed fields; heap payloads behind a typed
+// Payload interface, so the tag and pointer stay visible to the GC.
 
 fn workload_packed() i64 {
 	mut sum := blip.integer(0)

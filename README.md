@@ -84,28 +84,34 @@ v -cc gcc -path 'vlib|@vlib' -o reader_probe reader_probe.v   # every example pa
 
 ## Four findings from M0
 
-All verified on V 0.5.2 by the programs in `src/` (re-run per §7.2 on every compiler sync). These are the reason the
-`Value` representation looks the way it does.
+First verified on V 0.5.2 by the programs in `src/`; re-checked on V 0.5.3
+(2026-12-08, per §7.2). Findings 2-4 no longer reproduce; finding 1 still
+rejects, with a clearer diagnostic. They shaped the `Value` representation.
 
 1. **A boxed sum type cannot represent a pair.** `struct cons_v { tail Lst }`
-   is rejected as `invalid recursive struct`. A cons cell is recursive by
-   definition, so the representation V would give us for free does not work.
+   is still rejected on 0.5.3, now with `sum type Lst cannot be defined
+   recursively ... use &Lst or []Lst to break the cycle`. A cons cell is
+   recursive by definition, so the representation V would give us for free
+   does not work without indirection.
 
-2. **A sum-type variant field cannot be initialised from a local.** `x := 7` then
-   `cons_v{head: x}` gives `error: x evaluated but not used` — no loop or
-   recursion involved. A plain non-sum struct with the same shape is fine.
+2. **A sum-type variant field cannot be initialised from a local.** Fixed on
+   0.5.3: `x := 7` then `IntV{n: x}` compiles and runs. The 0.5.2
+   `error: x evaluated but not used` is gone.
 
 3. **A `voidptr` field is not a GC root.** The original design stored payloads
-   behind `o voidptr`, and it silently corrupted programs: a 2,000,000-cell cons
-   chain walked **25 cells** after heap churn. `Value.payload` is therefore a
-   typed `Payload` interface, which the GC does track. Same probe after the fix:
-   2,000,000 / 2,000,000, sum exactly correct.
+   behind `o voidptr`, and on 0.5.2 it silently corrupted programs: a
+   2,000,000-cell cons chain walked **25 cells** after heap churn. Re-checked on
+   0.5.3: the chain now survives intact (2,000,000 / 2,000,000, sum exactly
+   correct) because structs are scanned conservatively under Boehm. The payload
+   is still a typed `Payload` interface: a declared root under any collector,
+   not a `voidptr` that works only by accident of conservative scanning.
 
-4. **A method-less marker interface holding a struct is broken.** It compiles,
-   then dies with `invalid memory access` in dev and `-prod` alike. `Payload`
-   carries one method for this reason.
+4. **A method-less marker interface holding a struct is broken.** Not
+   reproduced on 0.5.3 in dev or `-prod` builds (value and pointer payloads,
+   with forced collection). `Payload` keeps its method as a free guard.
 
-Findings 1 and 2 are worth reporting upstream to the V project.
+Finding 1 remains a V limitation, now with an explicit diagnostic; there is no
+longer a checker bug in finding 2 to report upstream.
 
 ## Branches and releases
 
