@@ -57,8 +57,9 @@ gcc clib/example_eval.c -o clib_smoke -L. -lblip -Wl,-rpath,@loader_path
 ./clib_smoke
 ```
 
-`wasm32` is unsupported: the V wasm target lacks the stdlib pieces blip
-needs (`os`/`strconv`), same as the CLI.
+`wasm32` is unsupported: the V wasm backend does not support `map` yet
+and lacks stdlib pieces blip needs (`os`/`strconv`/`strings.Builder`),
+same as the CLI.
 
 ## Linking into your program
 

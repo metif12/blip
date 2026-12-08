@@ -617,7 +617,7 @@ fn main() {
 				}
 				if target == 'wasm' {
 					eprintln('blip: WASM backend is not yet available (P8).')
-					eprintln('V wasm32 target lacks os/strconv/recover, which blip needs.')
+					eprintln('V wasm backend lacks map support and parts of os/strconv, which blip needs.')
 					eprintln('Use blip build file for a JavaScript module instead.')
 					exit_code(2)
 					return

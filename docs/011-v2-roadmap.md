@@ -285,7 +285,8 @@ deterministic tooling) is already unique; fibers and PEG complete it.
   without regenerating fails).
 - `lsp`: parity with `blip run` diagnostics (today 26 checks) — **done**
   (29 checks; editor and CLI report the same diagnostics).
-- `build`: `emit-js` is done; `.wasm` waits on V wasm32 stdlib
+- `build`: `emit-js` is done; `.wasm` waits on V's wasm backend, which
+  does not support `map` yet and lacks stdlib pieces blip needs
   (`docs/p8-wasm.md`). Until then stabilize `build -o .js` — **done**
   (B1: deterministic bytes + interp-API parity).
 

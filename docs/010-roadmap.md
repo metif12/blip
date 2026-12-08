@@ -528,7 +528,8 @@ and the `read_forms` diagnostics share one source of positions.
 8. `new` -- scaffolds a `main.blip` plus a test gate. Done.
 9. `build` -- the JS backend is done (`blip build` emits a self-contained
    module, `emit-js` prints it). The `.wasm` target waits on the WASM
-   phase: V's wasm32 target lacks the stdlib pieces blip needs (§P8).
+   phase: V's wasm backend does not support `map` yet, and lacks stdlib
+   pieces blip needs (`strconv`, `strings.Builder`, parts of `os`) (§P8).
 
 What does not transfer: flags with no meaning yet. `v` has forty; blip
 gets each one when a feature needs it, not when the table looks thin.

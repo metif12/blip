@@ -1,7 +1,8 @@
 # P8 — WASM backend and `blip build`
 
-Status: design phase (2026-10-30). `blip build <file>` already emits a
-self-contained JavaScript module (P6). The `.wasm` target is the next step.
+Status: blocked on V's wasm backend (re-checked 2026-12-08: no `map`
+support). `blip build <file>` already emits a self-contained JavaScript
+module (P6). The `.wasm` target is the next step.
 
 ## What is needed
 
@@ -61,6 +62,8 @@ compiling arbitrary .blip programs to standalone .wasm.
 
 ## Findings (2026-10-30)
 
+Superseded by the 2026-12-08 findings below; kept as the record of what 0.5.2 did.
+
 The first concrete step (guarding OS-specific code) is done: every os.* call in
 main.v and the six vlib/blip/* modules that use os is now behind
 ` $if !wasm32 ` / ` $if wasm32 ` guards, and the os import itself is
@@ -81,3 +84,36 @@ catches up, `v -b wasm -o blip.wasm main.v` will succeed without further
 blip changes.
 
 `blip build --target wasm` reports this status honestly.
+
+## Findings (2026-12-08, V 0.5.3)
+
+Re-ran `v -path 'vlib|@vlib' -b wasm -o blip.wasm main.v` on V 0.5.3
+(`26d024d`). The 0.5.2 `embed_file`/`os.read_bytes` failure is gone; the build
+now fails with 20 errors in five files. The 2026-10-30 note that "the guards
+are in place" is no longer accurate:
+
+- `main.v` (4): unguarded `os` uses in `std_path`/`programs_path`
+  (`os.path_separator`, lines 335/339), `auto_manifest`
+  (`os.exists`/`os.read_file`, line 364) and `compile_one` (`os.read_file`,
+  line 1441).
+- `vlib/blip/mod.v:1156` (1): needs `strconv.AtoF64Param`, which the wasm
+  backend does not provide -- `atof64`/`AtoF64Param` exist only in
+  `atof.c.v` (C backend) and `atof.js.v` (JS backend).
+- `vlib/blip/lsp/format.v` and `lsp/mod.v` (9): `strings.new_builder` /
+  `write_string`, absent from the wasm backend. The LSP is not needed in a
+  wasm build.
+- `vlib/blip/migrate/mod.v:376` (6): `os.ls`, also absent. `migrate` is
+  CLI-only and not needed in a wasm build either.
+
+So the toolchain gap is narrower than in 0.5.2 but still real: no
+`strconv.atof64`, no `strings.Builder`, and a thinner `os` on the wasm
+backend. Reaching a green wasm build means excluding the CLI-only modules from
+that target (a restructure, not a few guards) plus a pure-V float-parse
+fallback. The build is still red and `blip build --target wasm` still reports
+that.
+
+The decisive gap is not stdlib: a one-line probe with `map[string]int` fails
+with `the V wasm backend does not support type map[string]int yet`. The
+machine's environment frames, prim table and macro set are all maps, so blip
+cannot compile to wasm at all until the backend supports them. That is a V
+toolchain feature, not something blip can guard around.

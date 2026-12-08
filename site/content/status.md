@@ -31,7 +31,7 @@ Suites run in CI with zero `FAIL` lines, plus the reader probe over every exampl
 
 ## Next
 
-- **WASM backend** — run blip programs in the browser without a server.
+- **WASM backend** - run blip programs in the browser without a server. Blocked on V's wasm backend, which does not support `map` yet.
 - **A growing prelude** — every new `lib/std.blip` name is ordinary blip, or the feature is missing.
 
 Start with [getting started](getting-started.html), learn in the [tour](tour.html) or [Y minutes](y-min.html), measure in [benchmarks](benchmarks.html).
