@@ -147,6 +147,107 @@ fn (m &Machine) require_paths(n blip.NodeId) []string {
 	return out
 }
 
+// load_for_syntax evaluates every `(for-syntax ...)` path in forms BEFORE the
+// caller evaluates the forms themselves.
+//
+// A for-syntax clause is Racket's expansion-time import, cut down to what this
+// single-pass machine can honestly do: there is no separate expansion pass
+// (macro auto-expansion in step_eval fires per form, at evaluation), so "loaded
+// at expansion time" means hoisted -- evaluated before the remaining top-level
+// forms, wherever the clause sits. A plain require loads in order instead, so a
+// use ABOVE its require fails while the same use above a for-syntax require of
+// the same file succeeds. That ordering is the whole semantic; tests/for_syntax.v
+// pins it from both sides.
+//
+// Files already loaded are skipped, so the in-order require that follows (or
+// precedes) the clause loads nothing twice, and `module-paths` order is the
+// hoist order. A bare `(for-syntax ...)` outside a `require` is not special:
+// it evaluates as an ordinary (unbound) call, the way it always did.
+//
+// The emitter does NOT hoist: it inlines for-syntax files in position like any
+// require (see emit/names.v require_form), because its pre-pass never executes
+// `require` at all -- a plain require of a macro file does not make its macros
+// available to expansion either -- so there is no expansion-time execution to
+// order before. Machine-only ordering, recorded in both places so the engines
+// do not silently diverge.
+// stability: stable
+pub fn (mut m Machine) load_for_syntax(forms []blip.NodeId) ! {
+	paths := m.for_syntax_paths(forms)
+	mut i := 0
+	for i < paths.len {
+		full := m.resolve_path(paths[i])
+		if !m.already_loaded(full) {
+			m.load(full) or {
+				return error('for-syntax: ${err.msg()}')
+			}
+			m.loaded << full
+		}
+		i++
+	}
+}
+
+// for_syntax_paths returns the file paths named by `(for-syntax ...)` clauses
+// inside top-level `(require ...)` forms. Only require-headed top-level forms
+// are scanned: a require nested in a body loads when that body runs, in order,
+// which is the documented boundary (see load_for_syntax).
+fn (m &Machine) for_syntax_paths(forms []blip.NodeId) []string {
+	mut out := []string{}
+	// An index loop, not `for f in forms`: NodeId is a type alias from another
+	// module, and V 0.5.2 emits the unresolved name into the generated C for a
+	// range loop over such a slice (see run).
+	mut i := 0
+	for i < forms.len {
+		d := m.arena.node(forms[i])
+		if d.tag == .list {
+			kids := m.arena.kids(forms[i])
+			if kids.len > 0 {
+				head := m.arena.node(kids[0])
+				if head.tag == .sym && head.value == 'require' {
+					mut j := 1
+					for j < kids.len {
+						m.collect_for_syntax(kids[j], mut out)
+						j++
+					}
+				}
+			}
+		}
+		i++
+	}
+	return out
+}
+
+// collect_for_syntax appends every path named by a `(for-syntax ...)` clause
+// under n. The clause's strings are gathered with require_paths, so deeper
+// filter shapes inside the clause behave the way they do everywhere else;
+// lists that are not for-syntax clauses are descended through (a for-syntax
+// may sit inside an only-in/prefix-in shape) but contribute no paths of their
+// own -- their files load in order through eval_require, which is the point.
+fn (m &Machine) collect_for_syntax(n blip.NodeId, mut out []string) {
+	d := m.arena.node(n)
+	if d.tag != .list {
+		return
+	}
+	kids := m.arena.kids(n)
+	if kids.len == 0 {
+		return
+	}
+	head := m.arena.node(kids[0])
+	if head.tag == .sym && head.value == 'for-syntax' {
+		part := m.require_paths(n)
+		mut j := 0
+		for j < part.len {
+			out << part[j]
+			j++
+		}
+		return
+	}
+	mut j := 0
+	for j < kids.len {
+		m.collect_for_syntax(kids[j], mut out)
+		j++
+	}
+}
+
 // let => ((lambda (a b) body) e1 e2). The values are evaluated in the enclosing
 // scope, which is exactly let semantics, and the result is an ordinary
 // application so it needs no new continuation.

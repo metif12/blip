@@ -951,6 +951,15 @@ fn run_tests(paths []string, nested bool) int {
 			}
 			m.source = path
 			forms := m.arena.read_source(src, path)
+			// for-syntax requires load before the per-form loop below: unlike
+			// `run`, this loop evaluates one form at a time through eval_one,
+			// so the machine never sees the whole file to hoist from. Same
+			// call the machine makes in run, same order, same errors.
+			m.load_for_syntax(forms.forms) or {
+				eprintln('${path}: ${err.msg()}')
+				s.fails++
+				continue
+			}
 			lines := src.split('\n')
 			for id in forms.forms {
 				d := m.arena.node(id)

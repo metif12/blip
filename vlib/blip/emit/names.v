@@ -394,6 +394,16 @@ fn json_str(s string) string {
 // defines are available to the rest of the module. `provide` is a no-op in
 // the machine and stays a no-op here. Filters (only-in, prefix-in) are
 // accepted and ignored, matching the machine: it loads the whole file.
+//
+// `(for-syntax PATH)` is accepted the same way: its paths fall out of the
+// generic walk in collect_paths and are inlined in position, exactly like a
+// plain require. What the emitter does NOT do is the machine's hoisting (load
+// before the remaining top-level forms): the emit pre-pass never executes
+// `require` at all -- a plain require of a macro file does not make its macros
+// available to expansion either -- so there is no expansion-time execution to
+// order before, and hoisting the splice would only reorder output for no
+// expansion benefit. Machine-only ordering, recorded here and at
+// load_for_syntax so the engines do not silently diverge.
 
 $if wasm32 {
 	fn (mut e Emitter) require_form(kids []reader.NodeId) {

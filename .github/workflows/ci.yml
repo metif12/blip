@@ -119,6 +119,7 @@ jobs:
           v -cc gcc -path 'vlib|@vlib' -o multi_use tests/multi_use.v
           v -cc gcc -path 'vlib|@vlib' -o value_to_datum tests/value_to_datum.v
           v -cc gcc -path 'vlib|@vlib' -o macros_gate tests/macros_gate.v
+          v -cc gcc -path 'vlib|@vlib' -o for_syntax tests/for_syntax.v
           v -cc gcc -path 'vlib|@vlib' -o fibers tests/fibers.v
           v -cc gcc -path 'vlib|@vlib' -o veb_bridge tests/veb_bridge.v
           v -cc gcc -path 'vlib|@vlib' -o embed_api tests/embed_api.v
@@ -150,6 +151,7 @@ jobs:
           ./multi_use      | tee -a out.txt
           ./value_to_datum | tee -a out.txt
           ./macros_gate    | tee -a out.txt
+          ./for_syntax     | tee -a out.txt
           ./fibers         | tee -a out.txt
           ./veb_bridge     | tee -a out.txt
           ./embed_api      | tee -a out.txt

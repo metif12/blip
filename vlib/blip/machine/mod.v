@@ -244,6 +244,10 @@ fn (mut m Machine) reset() {
 // run evaluates top-level forms in order and returns the last value.
 // stability: stable
 pub fn (mut m Machine) run(forms []blip.NodeId) !blip.Value {
+	// for-syntax requires evaluate before the remaining top-level forms, so
+	// macros they define are registered when those forms expand (see
+	// load_for_syntax in modules.v). No for-syntax clause, no behaviour change.
+	m.load_for_syntax(forms)!
 	mut last := blip.nil_value()
 	// An index loop, not `for f in forms`: the element type is a type alias from
 	// another module, and V 0.5.2 emits the unresolved name into the generated C
