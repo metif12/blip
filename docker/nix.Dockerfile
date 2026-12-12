@@ -34,8 +34,11 @@ FROM nixos/nix:latest
 # own tooling needs them and the base image does not ship them: `make` in the
 # V source tree calls `cmd/tools/select_linux_tcc.sh` (the TCC
 # host-compatibility probe), which uses `sed` to report a miss, and the
-# bootstrap's `vc_compat.sh` uses `sed`/`grep` too. Without gnused the build
-# dies at `GNUmakefile: latest_tcc` with `sed: command not found` -- before
+# bootstrap's `vc_compat.sh` uses `sed`/`grep` too. `vc_compat.sh` also
+# filters the snapshot through `awk -f vc_compat.awk`; without it the filter
+# dies, the compiler reads an empty stream, and the link fails with
+# `undefined reference to 'main'`. Without gnused the build dies at
+# `GNUmakefile: latest_tcc` with `sed: command not found` -- before
 # V's system-compiler fallback (which Nix needs anyway: the prebuilt TCC
 # bundle is glibc-linked and Nix has no /lib64 loader) ever gets a chance.
 RUN nix-channel --update \
@@ -48,7 +51,8 @@ RUN nix-channel --update \
         nixpkgs.unzip \
         nixpkgs.boehmgc \
         nixpkgs.gnused \
-        nixpkgs.gnugrep
+        nixpkgs.gnugrep \
+        nixpkgs.gawk
 
 # The nix profile directories are not on PATH for a fresh shell the way /usr/bin
 # is. Without this `curl` is not found on the very first build command.

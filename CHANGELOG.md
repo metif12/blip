@@ -48,6 +48,12 @@ lives in `docs/010-roadmap.md`; this file is the record.
   bundle is glibc-linked and Nix has no `/lib64` loader). `nix.Dockerfile`
   now also installs `nixpkgs.gnused` and `nixpkgs.gnugrep`. Gate: the
   `docker-images` job.
+- Follow-up (same job, one layer deeper): with `sed` present the build
+  reached the bootstrap compile and died linking with `undefined reference
+  to 'main'`. The cause is one step up: `vc_compat.sh` filters the snapshot
+  through `awk -f vc_compat.awk`, and the base image ships no `awk`, so the
+  filter dies and the compiler reads an empty stream. `nix.Dockerfile` now
+  also installs `nixpkgs.gawk`. Gate: the `docker-images` job.
 
 ### V 0.5.3 toolchain, `os.exec` everywhere, docs as site entries
 
