@@ -324,10 +324,12 @@ anything else.
 
 ### 7.2 Re-running the representation probes — with every compiler sync
 
-`src/gc_probe.v`, `src/bench_value.v`, `src/probe_phases.v` and
-`src/probe_fnptr.v` exist to catch the host-language facts the whole `Value`
+`src/gc_probe.v`, `src/bench_value.v` and `src/probe_phases.v`
+exist to catch the host-language facts the whole `Value`
 design rests on. They are cheap and they are the only warning before a
-representation change becomes a memory-corruption bug.
+representation change becomes a memory-corruption bug. (`src/probe_fnptr.v`
+was removed 2026-12-12, superseded by the H0 harness workloads — see
+`docs/bench-harness.md`.)
 
 Treat a change in these as a design event, not a benchmark update:
 
@@ -336,7 +338,6 @@ Treat a change in these as a design event, not a benchmark update:
 | `gc_probe.v` | the payload is no longer a GC root, or the collector changed. `Value` must be redesigned before anything else is built on it. |
 | `bench_value.v` | the inline-vs-boxed trade-off has moved; re-open section M0 of `docs/000-blip-design.md`. |
 | `probe_phases.v` | a pipeline phase is no longer paying for itself. |
-| `probe_fnptr.v` | primitive dispatch got slower; affects the `call_primitive` fast path. |
 
 Do **not** "fix" a probe to make it pass. These programs assert host-language
 facts; when one fails, the fact changed and the code above it is what has to

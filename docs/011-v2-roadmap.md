@@ -640,8 +640,10 @@ standing recommendation.
    machine, toolchain hash, and date, never as bare claims.
 2. **H1 interpreter fast paths (no semantics change).**
    `call_primitive` already does ctx-miss + prims-hit instead of `!in`
-   + `in` + index (E3); what remains is `probe_fnptr.v`-driven dispatch
-   tuning, last-use move (`MOVEREADLOCAL`, Steel 123ms→23ms on list
+   + `in` + index (E3); what remains is H0-harness-driven dispatch
+   tuning (the A/B workload gap in `docs/bench-harness.md`;
+   `src/probe_fnptr.v` was removed 2026-12-12, superseded — one timed
+   call per variant could not isolate call overhead), last-use move (`MOVEREADLOCAL`, Steel 123ms→23ms on list
    reverse, adopted in `000-blip-design.md`), and inline `Payload` tag
    checks. Gate: each lands separately behind H0 numbers plus the full
    battery with zero `FAIL` lines.
