@@ -36,6 +36,34 @@ fn crashed(res os.Result) bool {
 	return res.exit_code < 0 || res.output.contains('V panic')
 }
 
+// vexe resolves a real V binary for child spawns. (tools/ needs no twin:
+// check_playground.vsh and genprims.vsh already use @VEXE directly, and
+// vlib/ is frozen to this task, so the helper lives here, next to its one
+// use.) On non-Windows it returns literal `v`, exactly as before, so CI
+// (ubuntu) is byte-identical. On Windows bare `v` resolves to v.bat, which
+// os.exec cannot start (CreateProcess), so a real v.exe is resolved: the
+// VEXE env (set by `v run`) first, then v.exe on PATH, then v.exe beside
+// the current executable, else literal v.exe.
+fn vexe() string {
+	$if windows {
+		e := os.getenv('VEXE')
+		if e != '' {
+			return e
+		}
+		found := os.find_abs_path_of_executable('v.exe') or { '' }
+		if found != '' {
+			return found
+		}
+		sib := os.join_path(os.dir(os.executable()), 'v.exe')
+		if os.exists(sib) {
+			return sib
+		}
+		return 'v.exe'
+	} $else {
+		return 'v'
+	}
+}
+
 // blip_version runs the PATH-resolved shim: the pin under test lives in
 // PATH, not in a binary path the suite holds. A .bat shim is not an
 // executable, so Windows goes through cmd explicitly (fixed arguments,
@@ -201,7 +229,7 @@ fn main() {
 	os.mkdir_all(src2) or {}
 	bin_name := toolchain.binary_name()
 	os.chdir(repo) or {}
-	fx := os.exec(['v', '-d', 'blip_version=0.2.0-fixture', '-cc', 'gcc', '-path', 'vlib|@vlib',
+	fx := os.exec([vexe(), '-d', 'blip_version=0.2.0-fixture', '-cc', 'gcc', '-path', 'vlib|@vlib',
 		'-o', '${src2}/${bin_name}', 'main.v'])
 	os.chdir(base) or {}
 	s.record('G4 fixture binary builds', fx.exit_code == 0, snippet(fx.output))
