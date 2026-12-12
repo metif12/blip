@@ -29,8 +29,15 @@ FROM nixos/nix:latest
 # moves the requested git forward. Same-name reinstalls (curl below is also
 # preinstalled) upgrade in place; only the different-name git/git-minimal
 # pair collides, so only it needs evicting. The `if` keeps this a no-op on a
-# future base that stops shipping git-minimal. git and gnumake are here
-# because V is built from source on this image (see below), not downloaded.
+# git and gnumake are here because V is built from source on this image (see
+# below), not downloaded. gnused and gnugrep are here because the V build's
+# own tooling needs them and the base image does not ship them: `make` in the
+# V source tree calls `cmd/tools/select_linux_tcc.sh` (the TCC
+# host-compatibility probe), which uses `sed` to report a miss, and the
+# bootstrap's `vc_compat.sh` uses `sed`/`grep` too. Without gnused the build
+# dies at `GNUmakefile: latest_tcc` with `sed: command not found` -- before
+# V's system-compiler fallback (which Nix needs anyway: the prebuilt TCC
+# bundle is glibc-linked and Nix has no /lib64 loader) ever gets a chance.
 RUN nix-channel --update \
     && if nix-env -q | grep -q git-minimal; then nix-env -e 'git-minimal.*'; fi \
     && nix-env -iA \
@@ -39,7 +46,9 @@ RUN nix-channel --update \
         nixpkgs.git \
         nixpkgs.curl \
         nixpkgs.unzip \
-        nixpkgs.boehmgc
+        nixpkgs.boehmgc \
+        nixpkgs.gnused \
+        nixpkgs.gnugrep
 
 # The nix profile directories are not on PATH for a fresh shell the way /usr/bin
 # is. Without this `curl` is not found on the very first build command.

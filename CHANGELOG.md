@@ -39,6 +39,15 @@ lives in `docs/010-roadmap.md`; this file is the record.
   (present: uninstalls `git-minimal`, exit 0; absent: no-op, exit 0); full
   proof is the `docker-images` job, which runs on every push to main and
   every PR.
+- Follow-up (same job, next layer down): with the profile conflict fixed,
+  the Nix build reached V's source build and died at
+  `GNUmakefile: latest_tcc` with `select_linux_tcc.sh: line 258: sed:
+  command not found`. The base image ships no `sed`/`grep`, and V's TCC
+  probe plus `vc_compat.sh` need them; without `sed` the build dies before
+  V's system-compiler fallback (which Nix needs anyway -- the prebuilt TCC
+  bundle is glibc-linked and Nix has no `/lib64` loader). `nix.Dockerfile`
+  now also installs `nixpkgs.gnused` and `nixpkgs.gnugrep`. Gate: the
+  `docker-images` job.
 
 ### V 0.5.3 toolchain, `os.exec` everywhere, docs as site entries
 
