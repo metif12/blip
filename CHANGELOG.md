@@ -4,6 +4,16 @@ Recent changes and the work behind them, newest first. Each entry names its
 gate: a change without a test that fails without it does not land. The plan
 lives in `docs/010-roadmap.md`; this file is the record.
 
+### Nix image: put `/usr/local/bin` on PATH
+
+- With libgc fixed the Nix build compiled blip and died on the next word:
+  `blip version` answered `command not found` (exit 127). The binary was
+  fine -- the base image's PATH has no `/usr/local/bin`, so neither the
+  build-time check nor the exec-form `ENTRYPOINT ["blip"]` at container run
+  time could resolve it. (`v` worked only because `/opt/v` gets its own
+  `ENV` line later.) The profile `ENV` line now names `/usr/local/bin`
+  explicitly, first. Gate: the `docker-images` job.
+
 ### Nix image: build blip with `-d use_bundled_libgc`
 
 - With `gawk` in place the Nix build compiled V itself and died building

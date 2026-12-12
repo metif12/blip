@@ -56,7 +56,11 @@ RUN nix-channel --update \
 
 # The nix profile directories are not on PATH for a fresh shell the way /usr/bin
 # is. Without this `curl` is not found on the very first build command.
-ENV PATH=/nix/var/nix/profiles/default/bin:/root/.nix-profile/bin:$PATH
+# /usr/local/bin is named explicitly too: the base image's PATH does not
+# include it, so the `blip version` check after installing to
+# /usr/local/bin dies with `blip: command not found` (exit 127) -- and the
+# exec-form ENTRYPOINT below would fail the same way at container run time.
+ENV PATH=/usr/local/bin:/nix/var/nix/profiles/default/bin:/root/.nix-profile/bin:$PATH
 
 # The compiler comes from the official release tag, built from source on
 # this image: the Nix store has no /lib64 loader for the glibc-linked
