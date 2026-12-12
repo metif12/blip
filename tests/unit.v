@@ -1431,6 +1431,26 @@ fn (mut s Suite) toolchain_pins() {
 	}
 	s.record('toolchain assembles a version', os.exists(os.join_path(got, toolchain.binary_name()))
 		&& os.exists(os.join_path(got, 'lib/std.blip')), got)
+	// Cross-filesystem installs: the staged binary moves across filesystems
+	// (EXDEV with %TEMP% on C: and BLIP_HOME on D:), so the move falls back
+	// to copy+delete when a rename cannot work.
+	mf := os.join_path(ad, 'mv_probe')
+	os.mkdir_all(mf) or {}
+	os.write_file(os.join_path(mf, 'a.bin'), 'fakebin') or {}
+	toolchain.move_file_force(os.join_path(mf, 'a.bin'), os.join_path(mf, 'b.bin'), true) or {
+		s.record('toolchain move falls back to copy', false, err.msg())
+	}
+	s.record('toolchain move falls back to copy',
+		os.read_file(os.join_path(mf, 'b.bin')) or { '' } == 'fakebin'
+		&& !os.exists(os.join_path(mf, 'a.bin')), 'copy+delete')
+	os.write_file(os.join_path(mf, 'c.bin'), 'new') or {}
+	os.write_file(os.join_path(mf, 'b.bin'), 'old') or {}
+	toolchain.move_file(os.join_path(mf, 'c.bin'), os.join_path(mf, 'b.bin')) or {
+		s.record('toolchain move replaces in place', false, err.msg())
+	}
+	s.record('toolchain move replaces in place',
+		os.read_file(os.join_path(mf, 'b.bin')) or { '' } == 'new'
+		&& !os.exists(os.join_path(mf, 'c.bin')), 'overwrite')
 	s.record('toolchain dirs nest',
 		toolchain.version_dir('v1') == os.join_path(toolchain.versions_dir(), 'v1'), 'versions/v1')
 	// unpack handles real tarballs too (system tar reads and writes them).

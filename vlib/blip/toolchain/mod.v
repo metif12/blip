@@ -203,7 +203,7 @@ pub fn unpack(artifact string, dest string) ! {
 // under its canonical name, and the running blip's lib/ and programs/
 // snapshot beside it (the current release layout ships the binary alone,
 // so the data files come from the installer). Candidates cover the release
-// names (`blip-linux`, `blip`) so both rename cleanly to `blip`.
+// names (`blip-linux`, `blip`) so both move cleanly to `blip`.
 // stability: internal
 pub fn install_from_artifact(version string, artifact string, res_lib string, res_programs string) !string {
 	tmp := os.join_path(os.temp_dir(), 'blip_toolchain_unpack')
@@ -229,7 +229,7 @@ pub fn install_from_artifact(version string, artifact string, res_lib string, re
 		os.rmdir_all(dst)!
 	}
 	os.mkdir_all(dst)!
-	os.rename(bin, os.join_path(dst, binary_name()))!
+	move_file(bin, os.join_path(dst, binary_name()))!
 	if res_lib != '' && os.is_dir(res_lib) {
 		copy_tree(res_lib, os.join_path(dst, 'lib'))!
 	}
@@ -238,6 +238,28 @@ pub fn install_from_artifact(version string, artifact string, res_lib string, re
 	}
 	os.rmdir_all(tmp) or {}
 	return dst
+}
+
+// move_file moves src to dst. The fast path is a rename; when the rename
+// cannot work it falls back to copy+delete: across filesystems (EXDEV,
+// e.g. %TEMP% on C: with BLIP_HOME on D:) and over an existing file on
+// Windows, where rename refuses to replace. Behavior is identical when
+// rename works.
+// stability: internal
+pub fn move_file(src string, dst string) ! {
+	move_file_force(src, dst, false)!
+}
+
+// move_file_force is the test seam for move_file: force_copy skips the
+// rename and goes straight to the copy+delete path, proving the fallback
+// works where a rename cannot (cross-filesystem installs).
+// stability: internal
+pub fn move_file_force(src string, dst string, force_copy bool) ! {
+	if force_copy {
+		os.mv_by_cp(src, dst)!
+		return
+	}
+	os.mv(src, dst)!
 }
 
 fn copy_tree(src string, dst string) ! {
