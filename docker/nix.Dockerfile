@@ -83,7 +83,18 @@ COPY lib/std.blip /usr/local/lib/std.blip
 COPY . /src
 WORKDIR /src
 
-RUN v -cc gcc -path 'vlib|@vlib' -o /usr/local/bin/blip main.v \
+# Build blip against GC compiled from V's bundled sources.
+#
+# V links `-gc boehm` programs against `thirdparty/tcc/lib/libgc.a`, which
+# only exists when the prebuilt TCC bundle was downloaded. On Nix the bundle
+# is host-incompatible (glibc-linked, no /lib64 loader), so V correctly
+# falls back to the system compiler -- but there is no bundled libgc.a, and
+# the build dies with `Boehm GC library ... was not found` (the message
+# itself prescribes this flag). The Alpine image never hits this because the
+# musl TCC bundle downloads fine WITH its libgc.a; Debian uses the release
+# archive, which ships it. So the flag lives here, on the one image that
+# needs it, not in the shared build line.
+RUN v -cc gcc -d use_bundled_libgc -path 'vlib|@vlib' -o /usr/local/bin/blip main.v \
     && blip version
 
 # /w is where a program gets mounted, so the image is runnable rather than

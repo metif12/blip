@@ -4,6 +4,20 @@ Recent changes and the work behind them, newest first. Each entry names its
 gate: a change without a test that fails without it does not land. The plan
 lives in `docs/010-roadmap.md`; this file is the record.
 
+### Nix image: build blip with `-d use_bundled_libgc`
+
+- With `gawk` in place the Nix build compiled V itself and died building
+  blip: `Boehm GC library /opt/v/thirdparty/tcc/lib/libgc.a was not
+  found`. V links `-gc boehm` programs against that bundled archive, which
+  only exists when the prebuilt TCC bundle downloaded -- on Nix the bundle
+  is host-incompatible (no `/lib64` loader), so V falls back to the system
+  compiler and there is no archive. Alpine never hits this (the musl bundle
+  downloads WITH its libgc.a); Debian uses the release archive, which ships
+  it. The Dockerfile's blip line now passes `-d use_bundled_libgc`
+  (compiles GC from V's `thirdparty/libgc` sources, exactly what the error
+  message prescribes), scoped to this image only. Gate: the `docker-images`
+  job.
+
 ### G4 shim: no backquotes in the generated POSIX sh
 
 - Every shimmed invocation died under dash with
