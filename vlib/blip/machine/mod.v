@@ -1331,9 +1331,12 @@ fn (mut m Machine) step_return() !bool {
 			// acc.len == kids.len, because kids[0] is the operator itself.
 			// Testing k.slot instead double-counted and read past the end.
 			if k.acc.len < kids.len {
-				mut k2 := k
-				k2.slot = k.acc.len
-				m.push(k2)
+				// Last-use move: k is dead after this push, so slot goes
+				// on k itself (Steel MOVEREADLOCAL shape: move on final
+				// use, not copy). Only slot changes; k.env/k.acc reads
+				// below are unaffected.
+				k.slot = k.acc.len
+				m.push(k)
 				// Each argument is written in the CALLER's scope, not in
 				// whatever scope a previous argument's evaluation left behind.
 				m.env = k.env
@@ -1370,10 +1373,9 @@ fn (mut m Machine) step_return() !bool {
 			// slot+1 == kids.len means the sequence is finished.
 			next := k.slot + 1
 			if next < kids.len {
-				mut k2 := k
-				k2.slot = next
+				k.slot = next
 				if next + 1 < kids.len {
-					m.push(k2)
+					m.push(k)
 				}
 				m.env = k.env
 				m.goto(kids[next])
@@ -1555,19 +1557,18 @@ fn (mut m Machine) step_return() !bool {
 		.collect_k {
 			// One element of a collection literal has finished. Keep it, move to the
 			// next, and build the collection when the last one is in.
-			mut k2 := k
-			k2.acc << m.val
+			k.acc << m.val
 			kids := m.arena.kids_view(k.rest)
 			next := k.slot + 1
 			if next < kids.len {
-				k2.slot = next
-				m.push(k2)
+				k.slot = next
+				m.push(k)
 				m.env = k.env
 				m.goto(kids[next])
 				return true
 			}
 			m.form = k.rest
-			m.val = m.build_collection(k.rest, k2.acc)!
+			m.val = m.build_collection(k.rest, k.acc)!
 			m.ret()
 			return true
 		}
